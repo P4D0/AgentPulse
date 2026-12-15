@@ -43,6 +43,15 @@ jobs:
           python-version: '3.12'
           architecture: arm64
       - run: python3 -m unittest discover -s tests
+      - name: Build Codex editor companion
+        run: |
+          node --check vscode/extension.js
+          python3 vscode/build.py
+          unzip -t dist/agentshelf-editor.vsix
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AgentShelf-VSCode
+          path: dist/agentshelf-editor.vsix
       - run: python3 -m pip install pyinstaller==6.16.0 pyobjc-framework-Cocoa==11.1
       - run: bash build-mac.sh
       - name: Test app from ZIP

@@ -2,7 +2,6 @@
 
 import json
 import os
-from pathlib import Path
 from uuid import UUID
 
 _origins = {}
@@ -62,13 +61,44 @@ def urls(row, alternate=False):
         ident = str(UUID(row["id"]))
     except (AttributeError, ValueError, TypeError):
         return ()
-    desktop = "codex://threads/" + ident
-    code = "vscode://openai.chatgpt/local/" + ident
-    prefer = row.get("client") == "VS Code"
-    if alternate:
-        prefer = not prefer
-    elif prefer and not any(
-        (Path.home() / ".vscode/extensions").glob("openai.chatgpt-*/package.json")
-    ):
-        prefer = False
-    return (code, desktop) if prefer else (desktop, code)
+    # Exactly one destination. An editor request never launches a desktop URI.
+    if in_editor(row, alternate):
+        return ("openai-codex://route/local/" + ident,)
+    return ("codex://threads/" + ident,)
+
+
+def in_editor(row, alternate=False):
+    return (row.get("client") == "VS Code") != alternate
+
+
+def request_editor(base, row):
+    """Ask the local VS Code UI extension for a non-preview tab, never a new process."""
+    from uuid import uuid4
+
+    directory = base / "editor"
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    ticket = directory / uuid4().hex
+    ticket.write_text(str(UUID(row["id"])), encoding="ascii")
+    ticket.replace(ticket.with_suffix(".request"))
+    return ticket
+
+
+def editor_result(ticket, expired):
+    result = ticket.with_suffix(".result")
+    try:
+        text = result.read_text(encoding="ascii")
+    except (OSError, UnicodeError):
+        if not expired:
+            return None
+        try:
+            ticket.with_suffix(".request").unlink(missing_ok=True)
+        except OSError:
+            pass
+        return False
+    if not text and not expired:
+        return None
+    try:
+        result.unlink(missing_ok=True)
+    except OSError:
+        pass
+    return text == "opened"

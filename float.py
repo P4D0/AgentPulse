@@ -1,4 +1,4 @@
-from routing import urls, source_label
+from routing import urls, source_label, in_editor, request_editor, editor_result
 import AppKit as A, fcntl, traceback, sys
 from monitor import Monitor, base, time, json
 from sources import NAMES, transcript
@@ -286,6 +286,8 @@ def draw_settings():
     for i, key in enumerate(pages[page][1]):
         _, _, values, title, captions = definitions[key]
         y, step = settings_row(i)
+        if key == "close_action":
+            captions = ("收至菜单栏", "直接退出")
         txt(title, 19, y, 295, 13, fg, True)
         height = min(step - 25, 38)
         box(16, y + 20, 302, height, "242E35", 9)
@@ -305,13 +307,14 @@ def draw_settings():
                 selected,
                 2,
             )
-    if page == 3 and H >= 490:
-        txt("隐藏后再次按快捷键可展开浮窗。", 18, 304, 296, 12, muted)
-        txt("退出后可从桌面重新打开。", 18, 326, 296, 12, muted)
     if page == 1 and H >= 600:
         txt("仅置顶没有对话时，切回全部即可添加。", 18, 498, 300, 12, muted)
-    box(16, H - 77, 302, 34, "354049", 10)
-    txt("返回对话", 16, H - 70, 302, 14, fg, True, 2)
+    bw = 188 if page == 3 else 302
+    box(16, H - 77, bw, 34, "354049", 10)
+    txt("返回对话", 16, H - 70, bw, 14, fg, True, 2)
+    if page == 3:
+        box(211, H - 77, 107, 34, "242E35", 10)
+        txt("退出应用", 211, H - 70, 107, 13, "FF967F", True, 2)
     txt(
         feedback or "更改自动保存在本机",
         20,
@@ -330,6 +333,8 @@ def settings_click(x, y):
         page = int((x - 15) // 76)
         back.setNeedsDisplay_(True)
         return
+    if page == 3 and 211 <= x <= 318 and H - 77 <= y <= H - 43:
+        return app.terminate_(None)
     if 16 <= x <= 318 and H - 77 <= y <= H - 43:
         return show_settings(False)
     updated = prefs.copy()
@@ -389,12 +394,57 @@ class Panel(A.NSPanel):
 
 
 reader = None
+pending_tabs = {}
+
+
+def routing_error():
+    alert = A.NSAlert.new()
+    alert.setMessageText_("未能在当前 VS Code 窗口打开对话")
+    alert.setInformativeText_(
+        "请确认 VS Code 已打开，并已启用 Codex 和 AgentShelf – Codex Editor 扩展。该对话仍保留原来的已读状态。"
+    )
+    alert.runModal()
+
+
+def check_tabs():
+    for ticket, (row, deadline) in list(pending_tabs.items()):
+        result = editor_result(ticket, time.monotonic() >= deadline)
+        if result is None:
+            continue
+        del pending_tabs[ticket]
+        if result:
+            monitor.mark([row])
+            cards.items[:] = [
+                r
+                for r in cards.items
+                if (r.get("id"), r.get("ts")) != (row["id"], row["ts"])
+            ]
+            if popup.isVisible():
+                present_card()
+            refresh()
+        else:
+            routing_error()
 
 
 def open_chat(row):
     global reader
     if row["source"] == "Codex":
         alternate = bool(A.NSEvent.modifierFlags() & A.NSEventModifierFlagShift)
+        if in_editor(row, alternate):
+            apps = A.NSRunningApplication.runningApplicationsWithBundleIdentifier_(
+                "com.microsoft.VSCode"
+            )
+            if not apps:
+                routing_error()
+                return False
+            apps[0].activateWithOptions_(A.NSApplicationActivateIgnoringOtherApps)
+            try:
+                ticket = request_editor(base, row)
+            except (ValueError, OSError):
+                routing_error()
+                return False
+            pending_tabs[ticket] = (row, time.monotonic() + 12)
+            return None
         workspace = A.NSWorkspace.sharedWorkspace()
         for link in urls(row, alternate):
             url = A.NSURL.URLWithString_(link)
@@ -536,7 +586,7 @@ class ReplyView(A.NSView):
                 return
             monitor.mark([row])
         cards.items.pop(i)
-        cards.end = time.monotonic() + prefs["notify"]
+        cards.restart(prefs["notify"], time.monotonic())
         present_card()
         refresh()
 
@@ -602,7 +652,10 @@ class ListView(A.NSView):
             row = shown[i]
             if W - 56 <= x <= W - 22 and y % ROW < 35:
                 return flip_pin(row["id"])
-            if open_chat(row):
+            opened = open_chat(row)
+            if opened is None:
+                return
+            if opened:
                 monitor.mark([row])
                 refresh()
             else:
@@ -693,9 +746,11 @@ class Back(A.NSView):
                 12,
                 muted,
             )
-        txt("⚙︎", W - 113, 13, 32, 20, mint if settings else muted, False, 2)
-        txt("−", W - 77, 11, 30, 21, muted, False, 2)
-        txt("×", W - 43, 11, 30, 21, muted, False, 2)
+        dx = 0 if prefs["show_close"] else 34
+        txt("⚙︎", W - 113 + dx, 13, 32, 20, mint if settings else muted, False, 2)
+        txt("−", W - 77 + dx, 11, 30, 21, muted, False, 2)
+        if prefs["show_close"]:
+            txt("×", W - 43, 11, 30, 21, muted, False, 2)
         if settings:
             A.NSGraphicsContext.saveGraphicsState()
             transform = A.NSAffineTransform.transform()
@@ -752,11 +807,12 @@ class Back(A.NSView):
                 visible(),
             )
         elif y < 50:
-            if x >= W - 44:
-                app.terminate_(None)
-            elif x >= W - 81:
+            dx = 0 if prefs["show_close"] else 34
+            if prefs["show_close"] and x >= W - 44:
+                close_panel()
+            elif x >= W - 81 + dx:
                 toggle()
-            elif x >= W - 116:
+            elif x >= W - 116 + dx:
                 show_settings(not settings)
             elif e.clickCount() == 2:
                 toggle()
@@ -799,6 +855,8 @@ class Back(A.NSView):
             snap(target)
 
     def hover_(self, timer):
+        if pending_tabs:
+            check_tabs()
         if hotkey and hotkey.pending:
             hotkey.pending = False
             shortcut()
@@ -986,14 +1044,72 @@ def refresh():
             + " · "
             + (r["title"] if len(alerts) == 1 else str(len(alerts)) + " 条对话")
         )
-        until = time.monotonic() + (prefs["notify"] or 5)
+        until = time.monotonic() + (prefs["notify"] if prefs["notify"] > 0 else 5)
         sound()
         if mini and back.offset is None and prefs["notify"]:
-            reveal(prefs["notify"])
+            reveal(prefs["notify"] if prefs["notify"] > 0 else 5)
         if not mini and not settings and not search.stringValue() and tab == 0:
             render(True)
         win.orderFrontRegardless()
         back.setNeedsDisplay_(True)
+
+
+def close_panel():
+    if prefs["close_action"]:
+        return app.terminate_(None)
+    dismiss_card()
+    if settings:
+        show_settings(False)
+    win.orderOut_(None)
+
+
+def restore_panel():
+    dismiss_card()
+    if mini:
+        toggle()
+    if settings:
+        show_settings(False)
+    win.orderFrontRegardless()
+
+
+class MenuActions(A.NSObject):
+    def showPanel_(self, sender):
+        restore_panel()
+
+    def showPreferences_(self, sender):
+        global page
+        restore_panel()
+        page = 3
+        show_settings(True)
+
+    def quitShelf_(self, sender):
+        app.terminate_(None)
+
+
+def install_menu():
+    item = A.NSStatusBar.systemStatusBar().statusItemWithLength_(
+        A.NSVariableStatusItemLength
+    )
+    icon = A.NSImage.imageWithSystemSymbolName_accessibilityDescription_(
+        "bubble.left.and.bubble.right", "AgentShelf"
+    )
+    if icon:
+        item.button().setImage_(icon)
+    else:
+        item.button().setTitle_("AS")
+    item.button().setToolTip_("AgentShelf")
+    menu = A.NSMenu.alloc().initWithTitle_("AgentShelf")
+    for label, selector in [
+        ("展开 AgentShelf", "showPanel:"),
+        ("设置…", "showPreferences:"),
+        ("退出 AgentShelf", "quitShelf:"),
+    ]:
+        if selector == "quitShelf:":
+            menu.addItem_(A.NSMenuItem.separatorItem())
+        entry = menu.addItemWithTitle_action_keyEquivalent_(label, selector, "")
+        entry.setTarget_(menu_actions)
+    item.setMenu_(menu)
+    return item
 
 
 monitor = Monitor()
@@ -1070,6 +1186,8 @@ timer = A.NSTimer.scheduledTimerWithTimeInterval_target_selector_userInfo_repeat
 hoverTimer = A.NSTimer.scheduledTimerWithTimeInterval_target_selector_userInfo_repeats_(
     0.12, back, "hover:", None, True
 )
+menu_actions = MenuActions.new()
+status_item = install_menu()
 win.orderFrontRegardless()
 hotkey = Hotkey()
 if not hotkey.set(prefs["key"]):

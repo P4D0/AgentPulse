@@ -1,8 +1,8 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
-from unittest.mock import patch
-from routing import recent_origin, client, urls
+
+from routing import recent_origin, client, urls, request_editor, editor_result
 
 
 class Routing(TestCase):
@@ -26,10 +26,20 @@ class Routing(TestCase):
 
     def test_links(self):
         row = dict(id="12345678-1234-4123-8123-123456789abc", client="VS Code")
-        with patch.object(Path, "glob", return_value=[Path("package.json")]):
-            self.assertEqual(urls(row)[0], "vscode://openai.chatgpt/local/" + row["id"])
-            self.assertEqual(urls(row, True)[0], "codex://threads/" + row["id"])
+        self.assertEqual(urls(row), ("openai-codex://route/local/" + row["id"],))
+        self.assertEqual(urls(row, True), ("codex://threads/" + row["id"],))
         row["client"] = "Desktop"
         self.assertTrue(urls(row)[0].startswith("codex:"))
-        self.assertTrue(urls(row, True)[0].startswith("vscode:"))
+        self.assertTrue(urls(row, True)[0].startswith("openai-codex:"))
         self.assertFalse(urls(dict(id="/?query")))
+
+    def test_editor_confirmation(self):
+        row = dict(id="12345678-1234-4123-8123-123456789abc")
+        with TemporaryDirectory() as folder:
+            ticket = request_editor(Path(folder), row)
+            self.assertIsNone(editor_result(ticket, False))
+            self.assertEqual(ticket.with_suffix(".request").read_text(), row["id"])
+            ticket.with_suffix(".result").write_text("opened")
+            self.assertTrue(editor_result(ticket, False))
+            self.assertFalse(editor_result(ticket, True))
+            self.assertFalse(ticket.with_suffix(".request").exists())

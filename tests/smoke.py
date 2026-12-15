@@ -42,6 +42,28 @@ app.show_card()
 app.minimize()
 root.update()
 assert not app.mini
-root.destroy()
+app.setopt("notify", -1)
+app.setopt("show_close", 0)
+app.settings(3)
+root.update()
+assert all(
+    root.tk.call(app.canvas._w, "itemcget", i, "-text") != "×"
+    for i in app.canvas.find_all()
+    if app.canvas.type(i) == "text"
+)
+app.settings(None)
+if sys.platform == "win32":
+    assert app.tray.bound
+    if app.tray.active:
+        app.close_panel()
+        root.update()
+        assert app.hidden
+        app.tray.restore = True
+        root.after(350, root.quit)
+        root.mainloop()
+        assert not app.hidden
+app.setopt("show_close", 1)
+app.setopt("close_action", 1)
+app.close_panel()
 tmp.cleanup()
 print("Windows UI smoke passed")

@@ -37,3 +37,9 @@ python tests/smoke.py
 ```
 
 第二项需要图形桌面，使用临时目录及合成会话测试 Tk 界面。构建流程见 [GitHub Actions](../.github/workflows/windows.yml)。
+
+## VS Code 编辑器扩展
+
+在项目根目录运行 `python3 vscode/build.py`（Windows 使用 `py vscode/build.py`），在 VS Code 扩展菜单中选择「从 VSIX 安装」，选中 `dist/agentshelf-editor.vsix`。同时启用 OpenAI Codex 扩展。无需重建主应用。
+
+扩展使用本机配置目录下的 `editor` 子目录接收 UUID，调用 VS Code 的 `vscode.openWith` 打开 Codex 自定义编辑器。仅当活动标签页类型与会话 ID 都匹配时返回成功。卸载可在 VS Code 扩展页搜索 `agentshelf.agentshelf-editor`。

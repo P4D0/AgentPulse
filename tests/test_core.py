@@ -93,3 +93,22 @@ class Tests(unittest.TestCase):
         cards.push(alerts, 5, 2, 2, 4)
         self.assertEqual(cards.items[0]["title"], "4 条新回复")
         self.assertTrue(cards.items[0]["summary"])
+
+    def test_permanent_cards(self):
+        from features import ReplyCards
+        from settings import definitions
+
+        self.assertEqual(definitions["notify"][2][-1], -1)
+        cards = ReplyCards()
+        alerts = [("new", dict(id=str(i), ts=i, status="new")) for i in range(2)]
+        cards.push(alerts, -1, 0)
+        self.assertTrue(cards.tick(86400))
+        cards.push(alerts, -1, 86400)
+        self.assertEqual(len(cards.items), 2)
+        cards.items.pop()
+        cards.restart(-1, 86401)
+        self.assertTrue(cards.tick(8640000))
+        cards.restart(5, 8640000)
+        self.assertFalse(cards.tick(8640005))
+        cards.push(alerts, 0, 8640006)
+        self.assertFalse(cards.items)

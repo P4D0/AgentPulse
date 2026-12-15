@@ -8,8 +8,9 @@
 | --- | --- | --- |
 | macOS 15 及以上 · Apple 芯片 | [下载 macOS ZIP](https://github.com/P4D0/AgentShelf/releases/latest/download/AgentShelf-macOS-arm64.zip) | 解压后将 AgentShelf.app 拖入「应用程序」，双击启动 |
 | Windows 10 / 11 · x64 | [下载 Windows EXE](https://github.com/P4D0/AgentShelf/releases/latest/download/AgentShelf.exe) | 双击 AgentShelf.exe 启动 |
+| VS Code 1.95+ · 可选扩展 | [下载 AgentShelf Editor VSIX](https://github.com/P4D0/AgentShelf/releases/latest/download/agentshelf-editor.vsix) | 在 VS Code 的扩展视图中选择「… → 从 VSIX 安装」 |
 
-两个版本均内置运行环境，无需安装 Python、Git 或其他依赖。更新前请先退出旧版本。校验值及版本说明见 [Releases](https://github.com/P4D0/AgentShelf/releases/latest)。
+桌面应用内置运行环境，无需安装 Python 或 Git。仅在需要从浮窗跳转到 VS Code 标签页时安装 VSIX。更新前请从「设置 → 通用 → 退出应用」或 macOS 菜单栏退出旧版本。校验值及版本说明见 [Releases](https://github.com/P4D0/AgentShelf/releases/latest)。
 
 macOS 版本尚未经过 Apple 公证，Windows 版本尚未使用发布者证书签名。系统可能在首次启动时提示安全警告。Intel Mac 暂无预编译版本。
 
@@ -22,22 +23,33 @@ macOS 版本尚未经过 Apple 公证，Windows 版本尚未使用发布者证�
 
 ### 新回复卡片
 
-主窗口收起或隐藏时，卡片仅显示收到新回复的对话。默认按到达顺序将新卡片置于顶部，超出屏幕时可滚动。鼠标悬停可延长展示时间。关闭卡片保留未读状态。
+主窗口收起或隐藏时，浮窗只展示新回复。最新卡片位于顶部，超出屏幕时可滚动。关闭卡片保留未读状态。
 
 <p align="center"><img src="docs/replies.png" width="352" alt="两条来自不同智能体的新回复"></p>
 
-在 **设置 → 提醒** 中选择「全部叠放」「仅最新一条」或「仅显示计数」。共享屏幕时可选择计数模式或启用免打扰。隐藏主窗口后，回复提醒仍然有效。
+- **设置 → 对话 → 新回复滑出时长** 支持关闭、3 秒、5 秒、10 秒或永久。选中「永久」后，卡片不会因超时消失。
+- **设置 → 提醒** 支持全部叠放、仅最新一条或仅显示计数。共享屏幕时可选择计数模式或启用免打扰。
 
 ## 会话跳转
 
 | 本地来源 | 点击后的行为 |
 | --- | --- |
-| Codex · VS Code | 通过 VS Code 的 OpenAI Codex 扩展打开对应会话 |
+| Codex · VS Code | 在当前 VS Code 窗口的编辑器组中打开会话标签页，已打开的标签页会被复用 |
 | Codex · Desktop | 通过桌面客户端打开对应会话 |
 | GitHub Copilot | 在只读窗口查看本地消息 |
 | Claude Code | 在只读窗口查看本地消息 |
 
-AgentShelf 优先读取 Codex 会话日志中最近一次明确记录的客户端，再参考本地索引。来源缺失时优先使用桌面端。客户端切换未写入日志、扩展安装在非默认目录或链接未注册时，自动选择可能不准确。按住 **Shift** 点击 Codex 对话可切换目标客户端。
+### 在当前 VS Code 窗口打开
+
+1. 在 VS Code 中启用 OpenAI Codex 扩展，确认能正常查看本地会话。
+2. 下载 [AgentShelf Editor](https://github.com/P4D0/AgentShelf/releases/latest/download/agentshelf-editor.vsix)，在扩展视图的「…」菜单中选择「从 VSIX 安装」，选中下载的文件。
+3. 保持工作区打开，点击浮窗中标有「Codex · VS Code」的对话。扩展会在当前编辑器组打开标签页，不新建 VS Code 窗口。
+
+浮窗根据最近一次明确记录的客户端及本地索引选择入口。记录缺失或过期时，按住 **Shift** 点击可切换目标。跳转到 VS Code 时，仅向本机扩展传递会话 ID。收到标签页匹配确认后才标为已读。若扩展未启用，浮窗保留未读状态，不自动启动 Codex 桌面端。
+
+## 对话状态
+
+Codex 的「已完成」表示本轮模型回复结束，不对交付结果作出判断。收到 `task_complete` 事件后，新消息先进入「新回复」。在浮窗中打开或标为已读后，状态变为「已完成」。直接在原客户端阅读不改变浮窗的未读状态。
 
 ## 常用操作
 
@@ -47,6 +59,8 @@ AgentShelf 优先读取 Codex 会话日志中最近一次明确记录的客户�
 | 切换 Codex 打开方式 | Shift + 点击 | Shift + 点击 |
 | 移动与调整尺寸 | 拖动标题栏、边框或右下角 | 拖动标题栏、边框或右下角 |
 | 置顶或取消置顶 | 点击图钉 | 点击星标 |
+
+**设置 → 通用** 提供关闭按钮显隐及关闭行为选项。默认点击 × 后收至 macOS 菜单栏或 Windows 托盘，仍可接收新回复。点击菜单栏或托盘图标即可恢复。选择「直接退出」后，点击 × 将停止监听。隐藏 × 后仍可在通用设置里退出应用。
 
 快捷键可在 **设置 → 通用** 中修改。外观支持浅色、深色、跟随系统、四档字号及窗口不透明度。提醒可按来源与时间范围筛选，支持未读重复提醒、等待超时提醒和免打扰时段。
 

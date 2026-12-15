@@ -158,8 +158,15 @@ class ReplyCards:
         elif mode == 1:
             self.items = [max(fresh, key=lambda row: row.get("ts", 0))]
         else:
-            self.items = fresh + self.items
-        self.end = now + seconds
+            # Repeated reminders must not duplicate a still-visible reply.
+            keys = {(r["id"], r.get("ts")) for r in fresh}
+            self.items = fresh + [
+                r for r in self.items if (r["id"], r.get("ts")) not in keys
+            ]
+        self.restart(seconds, now)
+
+    def restart(self, seconds, now):
+        self.end = float("inf") if seconds == -1 else now + seconds
 
     def tick(self, now, hover=False):
         if hover:

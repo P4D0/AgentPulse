@@ -1,4 +1,4 @@
-from routing import urls, source_label
+from routing import urls, source_label, in_editor, request_editor, editor_result
 
 """AgentShelf desktop client for Windows. Tk requires no third-party UI runtime."""
 
@@ -143,6 +143,12 @@ class Shelf:
             "<Escape>",
             lambda e: self.minimize() if self.page is None else self.settings(None),
         )
+        self.tray = None
+        self.pending_tabs = {}
+        if sys.platform == "win32":
+            from wintray import Tray
+
+            self.tray = Tray(root)
         self.position()
         self.shortcut(self.p["key"])
         self.refresh()
@@ -240,7 +246,7 @@ class Shelf:
         i, y = divmod(int(self.notice.canvasy(event.y)), self.pitch)
         if not 0 <= i < len(self.cards.items):
             return
-        row = self.cards.items.pop(i)
+        row = self.cards.items[i]
         if not (y < 36 and event.x > 321):
             if row.get("summary"):
                 if self.mini:
@@ -252,15 +258,57 @@ class Shelf:
                 self.root.deiconify()
                 self.root.lift()
                 self.reset()
-            else:
-                self.open(row)
-        self.cards.end = time.time() + self.p["notify"]
+            elif not self.open(row):
+                return
+        if i < len(self.cards.items) and self.cards.items[i] is row:
+            self.cards.items.pop(i)
+        self.cards.restart(self.p["notify"], time.time())
         self.show_card()
 
+    def close_panel(self):
+        if self.p["close_action"]:
+            self.root.destroy()
+        elif self.tray and self.tray.active:
+            self.hidden = True
+            self.page = None
+            self.root.withdraw()
+        else:
+            self.minimize()
+
     def poll(self):
+        if self.tray and self.tray.restore:
+            self.cards.items.clear()
+            self.popup.withdraw()
+            self.tray.restore = False
+            self.hidden = False
+            self.root.deiconify()
+            if self.mini:
+                self.minimize()
+            self.settings(None)
+            self.root.lift()
+        for ticket, (row, deadline) in list(self.pending_tabs.items()):
+            ok = editor_result(ticket, time.monotonic() >= deadline)
+            if ok is None:
+                continue
+            del self.pending_tabs[ticket]
+            if ok:
+                self.mark([row])
+                self.cards.items[:] = [
+                    r
+                    for r in self.cards.items
+                    if (r["id"], r.get("ts")) != (row["id"], row["ts"])
+                ]
+                self.show_card()
+            else:
+                messagebox.showwarning(
+                    "AgentShelf",
+                    "请打开 VS Code，确认已启用 Codex 和 AgentShelf – Codex Editor。",
+                )
         flag = base / "show"
         if flag.exists():
             flag.unlink(missing_ok=True)
+            self.cards.items.clear()
+            self.popup.withdraw()
             self.hidden = False
             self.root.deiconify()
             if self.mini:
@@ -280,6 +328,8 @@ class Shelf:
                 if self.mini:
                     self.minimize()
                 elif self.hidden:
+                    self.cards.items.clear()
+                    self.popup.withdraw()
                     self.hidden = False
                     self.root.deiconify()
                     self.root.lift()
@@ -316,6 +366,8 @@ class Shelf:
         self.deadline = time.time() + self.p["hide"]
 
     def minimize(self):
+        self.cards.items.clear()
+        self.popup.withdraw()
         self.page = None
         self.mini = not self.mini
         self.tucked = False
@@ -360,7 +412,7 @@ class Shelf:
         if alerts and (not self.hidden or self.cards.items):
             reason, row = alerts[0]
             self.banner = reason + " · " + row["title"]
-            self.end = time.time() + (self.p["notify"] or 5)
+            self.end = time.time() + (self.p["notify"] if self.p["notify"] > 0 else 5)
             if self.mini and not self.cards.items and self.p["notify"]:
                 self.tucked = False
                 self.deadline = self.end
@@ -466,15 +518,18 @@ class Shelf:
             True,
         )
         self.btn(
-            w - 122,
+            w - 122 + (0 if self.p["show_close"] else 38),
             9,
             36,
             30,
             "⚙",
             lambda: self.settings(0 if self.page is None else None),
         )
-        self.btn(w - 82, 9, 34, 30, "−", self.minimize)
-        self.btn(w - 44, 9, 34, 30, "×", self.root.destroy)
+        self.btn(
+            w - 82 + (0 if self.p["show_close"] else 38), 9, 34, 30, "−", self.minimize
+        )
+        if self.p["show_close"]:
+            self.btn(w - 44, 9, 34, 30, "×", self.close_panel)
         if self.page is not None:
             for j, (name, _) in enumerate(pages):
                 step = (w - 24) / 4
@@ -504,7 +559,10 @@ class Shelf:
                         lambda k=k, v=v: self.setopt(k, v),
                         self.p[k] == v,
                     )
-            self.btn(15, h - 49, w - 30, 34, "返回对话", lambda: self.settings(None))
+            width = w - 148 if self.page == 3 else w - 30
+            self.btn(15, h - 49, width, 34, "返回对话", lambda: self.settings(None))
+            if self.page == 3:
+                self.btn(w - 125, h - 49, 110, 34, "退出应用", self.root.destroy)
             return
 
         def select(i):
@@ -659,6 +717,14 @@ class Shelf:
     def open(self, r):
         if r["source"] == "Codex" and sys.platform == "win32":
             alternate = bool(C.windll.user32.GetKeyState(0x10) & 0x8000)
+            if in_editor(r, alternate):
+                try:
+                    ticket = request_editor(base, r)
+                except (OSError, ValueError):
+                    messagebox.showerror("AgentShelf", "无法请求打开 VS Code 对话。")
+                    return
+                self.pending_tabs[ticket] = (r, time.monotonic() + 12)
+                return
             for url in urls(r, alternate):
                 try:
                     os.startfile(url)
@@ -686,6 +752,7 @@ class Shelf:
             view.see("end")
             view.configure(state="disabled")
         self.mark([r])
+        return True
 
     def wheel(self, e):
         if self.page is None and not self.mini:
