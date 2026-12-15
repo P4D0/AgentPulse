@@ -1,3 +1,4 @@
+from routing import urls, source_label
 import AppKit as A, fcntl, traceback, sys
 from monitor import Monitor, base, time, json
 from sources import NAMES, transcript
@@ -393,9 +394,13 @@ reader = None
 def open_chat(row):
     global reader
     if row["source"] == "Codex":
-        return A.NSWorkspace.sharedWorkspace().openURL_(
-            A.NSURL.URLWithString_("codex://threads/" + row["id"])
-        )
+        alternate = bool(A.NSEvent.modifierFlags() & A.NSEventModifierFlagShift)
+        workspace = A.NSWorkspace.sharedWorkspace()
+        for link in urls(row, alternate):
+            url = A.NSURL.URLWithString_(link)
+            if workspace.URLForApplicationToOpenURL_(url) and workspace.openURL_(url):
+                return True
+        return False
     try:
         text = transcript(row)
     except OSError:
@@ -450,11 +455,14 @@ def present_card():
     w = 352
     total = card_height() * len(cards.items)
     h = min(total, max(card_height(), int(s.size.height) - 24))
-    x = max(s.origin.x, min(f.origin.x, A.NSMaxX(s) - w))
-    y = max(s.origin.y, min(A.NSMaxY(f) - h, A.NSMaxY(s) - h))
+    x = max(s.origin.x + 18, min(f.origin.x, A.NSMaxX(s) - w - 18))
+    y = max(s.origin.y + 12, min(A.NSMaxY(f) - h, A.NSMaxY(s) - h - 12))
     popup.setFrame_display_(R(x, y, w, h), True)
     popup.setAppearance_(win.appearance())
-    cardlist.setFrameSize_((w, total))
+    cardscroll.setFrame_(R(0, 0, w, h))
+    cardscroll.tile()
+    cardlist.setFrameSize_((cardscroll.contentSize().width, total))
+    popup.invalidateShadow()
     cardlist.scrollPoint_((0, 0))
     cardlist.setNeedsDisplay_(True)
     popup.orderFrontRegardless()
@@ -475,10 +483,10 @@ class ReplyView(A.NSView):
         ):
             row = cards.items[i]
             y = i * step
-            box(1, y + 2, 350, step - 4, mint, 15)
-            box(2, y + 3, 348, step - 6, bg, 14)
+            box(1, y + 3, 350, step - 6, "404D55", 15)
+            box(2, y + 4, 348, step - 8, bg, 14)
             box(17, y + 19, 7, 7, mint, 4)
-            txt("新回复  ·  " + row["source"], 32, y + 13, 188, 13, mint, True)
+            txt("新回复  ·  " + source_label(row), 32, y + 13, 211, 12, mint, True)
             if len(cards.items) > 1:
                 txt(
                     "共 " + str(len(cards.items)) + " 条",
@@ -501,6 +509,10 @@ class ReplyView(A.NSView):
                     prefs["font"] - 1,
                     muted,
                 )
+
+    def scrollWheel_(self, event):
+        dy = event.scrollingDeltaY() * (1 if event.hasPreciseScrollingDeltas() else 24)
+        self.scrollPoint_((0, self.visibleRect().origin.y - dy))
 
     def mouseDown_(self, event):
         x, y = self.convertPoint_fromView_(event.locationInWindow(), None)
@@ -572,7 +584,7 @@ class ListView(A.NSView):
             meta = y + ROW - 25 - delta
             txt(label, 29, meta, 62, 11 + delta, c, True)
             txt(
-                row["source"] + " · " + row["project"],
+                source_label(row) + " · " + row["project"],
                 91,
                 meta,
                 W - 213,
@@ -820,7 +832,7 @@ def visible():
 
 
 def fit(f, s, w, h):
-    x = max(s.origin.x, min(f.origin.x, A.NSMaxX(s) - w))
+    x = max(s.origin.x + 18, min(f.origin.x, A.NSMaxX(s) - w - 18))
     y = max(s.origin.y, min(A.NSMaxY(f), A.NSMaxY(s)) - h)
     return R(x, y, w, h)
 
@@ -1026,7 +1038,9 @@ popup.setLevel_(A.NSFloatingWindowLevel + 1)
 popup.setHidesOnDeactivate_(False)
 popup.setCollectionBehavior_(win.collectionBehavior())
 cardscroll = A.NSScrollView.alloc().initWithFrame_(R(0, 0, 352, 110))
-cardscroll.setHasVerticalScroller_(True)
+cardscroll.setHasVerticalScroller_(False)
+cardscroll.setHasHorizontalScroller_(False)
+cardscroll.setBorderType_(A.NSNoBorder)
 cardscroll.setScrollerStyle_(A.NSScrollerStyleOverlay)
 cardscroll.setDrawsBackground_(False)
 cardlist = ReplyView.alloc().initWithFrame_(R(0, 0, 352, 110))

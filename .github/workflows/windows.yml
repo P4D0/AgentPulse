@@ -1,4 +1,4 @@
-name: Windows
+name: Desktop builds
 on:
   push:
     branches: [main]
@@ -31,3 +31,31 @@ jobs:
         with:
           name: AgentShelf-Windows
           path: dist/AgentShelf.exe
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: arm64
+      - run: python3 -m unittest discover -s tests
+      - run: python3 -m pip install pyinstaller==6.16.0 pyobjc-framework-Cocoa==11.1
+      - run: bash build-mac.sh
+      - name: Test app from ZIP
+        run: |
+          ditto -x -k dist/AgentShelf-macOS-arm64.zip "$RUNNER_TEMP/package"
+          export AGENTSHELF_DATA="$RUNNER_TEMP/test-data"
+          "$RUNNER_TEMP/package/AgentShelf.app/Contents/MacOS/AgentShelf" &
+          PID=$!
+          sleep 7
+          kill -0 "$PID"
+          test -f "$AGENTSHELF_DATA/seen.json"
+          kill "$PID"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AgentShelf-macOS-arm64
+          path: dist/AgentShelf-macOS-arm64.zip

@@ -1,3 +1,5 @@
+from routing import urls, source_label
+
 """AgentShelf desktop client for Windows. Tk requires no third-party UI runtime."""
 
 import ctypes as C
@@ -189,13 +191,13 @@ class Shelf:
         h = min(total, self.bottom - self.top - 18)
         x, y = (self.mx, self.my) if self.mini else (self.x, self.y)
         self.popup.geometry(
-            f"{w}x{h}+{max(self.left, min(self.right - w, x))}+{max(self.top, min(self.bottom - h, y))}"
+            f"{w}x{h}+{max(self.left + 18, min(self.right - w - 18, x))}+{max(self.top + 9, min(self.bottom - h - 9, y))}"
         )
         c = self.notice
         c.delete("all")
         c.configure(
             bg=self.bg,
-            highlightbackground=self.accent,
+            highlightbackground=self.dim,
             scrollregion=(0, 0, w, total),
             yscrollincrement=30,
         )
@@ -204,6 +206,14 @@ class Shelf:
             top = i * self.pitch
 
             def label(x, y, text, col, size):
+                from tkinter.font import Font
+
+                font = Font(family="Microsoft YaHei UI", size=-size)
+                if len(text) > 1 and font.measure(text) > w - 32:
+                    text = text[:80]
+                    while text and font.measure(text + "…") > w - 32:
+                        text = text[:-1]
+                    text += "…"
                 c.create_text(
                     x,
                     top + y,
@@ -213,7 +223,7 @@ class Shelf:
                     anchor="w",
                 )
 
-            label(15, 20, "新回复  ·  " + r["source"], self.accent, 14)
+            label(15, 20, "新回复  ·  " + source_label(r), self.accent, 14)
             label(332, 20, "×", self.dim, 22)
             label(15, 52, r["title"], self.fg, self.p["font"])
             if self.p["preview"]:
@@ -580,7 +590,7 @@ class Shelf:
                 clip(
                     status
                     + "   ·   "
-                    + r["source"]
+                    + source_label(r)
                     + "   ·   "
                     + time.strftime("%m/%d %H:%M", time.localtime(r["ts"]))
                     + "   "
@@ -648,12 +658,16 @@ class Shelf:
 
     def open(self, r):
         if r["source"] == "Codex" and sys.platform == "win32":
-            try:
-                os.startfile("codex://threads/" + r["id"])
-            except OSError:
-                messagebox.showinfo(
-                    "AgentShelf", "未找到 Codex 链接处理程序。\n" + r["preview"]
-                )
+            alternate = bool(C.windll.user32.GetKeyState(0x10) & 0x8000)
+            for url in urls(r, alternate):
+                try:
+                    os.startfile(url)
+                    break
+                except OSError:
+                    continue
+            else:
+                messagebox.showinfo("AgentShelf", "未找到可打开此对话的客户端。")
+                return
         else:
             window = tk.Toplevel(self.root)
             window.title(r["title"])

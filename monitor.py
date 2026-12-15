@@ -1,3 +1,4 @@
+from routing import recent_origin, client
 import re, sqlite3, json, time, os, datetime
 from pathlib import Path
 import sys
@@ -143,12 +144,20 @@ class Monitor:
     def codex(self):
         c = sqlite3.connect(db.as_uri() + "?mode=ro", uri=True, timeout=0.3)
         try:
-            records = c.execute("""select id,substr(coalesce(nullif(name,''),title),1,180),rollout_path,updated_at,cwd,archived
+            column = (
+                "originator"
+                if any(
+                    col[1] == "originator"
+                    for col in c.execute("pragma table_info(threads)")
+                )
+                else "NULL"
+            )
+            records = c.execute(f"""select id,substr(coalesce(nullif(name,''),title),1,180),rollout_path,updated_at,cwd,archived,{column}
                  from threads where source not like '%subagent%' and source!='exec' order by updated_at desc""").fetchall()
         finally:
             c.close()
         rows = []
-        for i, title, path, updated, cwd, archived in records:
+        for i, title, path, updated, cwd, archived, origin in records:
             try:
                 k, t, msg = status(path)
             except (OSError, ValueError, KeyError):
@@ -166,6 +175,7 @@ class Monitor:
                 dict(
                     id=i,
                     source="Codex",
+                    client=client(recent_origin(path, origin)),
                     preview=msg,
                     title=" ".join(title.split()) or "新对话",
                     ts=t or updated,

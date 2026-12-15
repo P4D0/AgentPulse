@@ -1,3 +1,4 @@
+import sys
 import ctypes as C
 import plistlib, time
 from pathlib import Path
@@ -16,7 +17,11 @@ def login_start(active, path=agent):
         "ProgramArguments": [
             "/usr/bin/open",
             "-g",
-            str(Path.home() / "Applications/AgentShelf.app"),
+            str(
+                Path(sys.executable).resolve().parents[2]
+                if getattr(sys, "frozen", False)
+                else Path.home() / "Applications/AgentShelf.app"
+            ),
         ],
     }
     tmp = path.with_suffix(".tmp")
