@@ -19,18 +19,18 @@ jobs:
       - run: python -m unittest discover -s tests
       - run: python tests/smoke.py
       - run: python -m pip install pyinstaller==6.16.0 uiautomation==2.0.29 psutil==7.1.3
-      - run: python -m PyInstaller --onefile --collect-all uiautomation --windowed --name AgentShelf windows.py
+      - run: python -m PyInstaller --onefile --collect-all uiautomation --windowed --name AgentPulse windows.py
       - name: Check executable
         shell: pwsh
         run: |
-          $p = Start-Process .\dist\AgentShelf.exe -PassThru
+          $p = Start-Process .\dist\AgentPulse.exe -PassThru
           Start-Sleep -Seconds 8
-          if ($p.HasExited) { throw 'AgentShelf exited early' }
+          if ($p.HasExited) { throw 'AgentPulse exited early' }
           Stop-Process -Id $p.Id
       - uses: actions/upload-artifact@v4
         with:
-          name: AgentShelf-Windows
-          path: dist/AgentShelf.exe
+          name: AgentPulse-Windows
+          path: dist/AgentPulse.exe
   mac:
     runs-on: macos-15
     timeout-minutes: 12
@@ -48,24 +48,24 @@ jobs:
           node --check vscode/extension.js
           node tests/editor.js
           python3 vscode/build.py
-          unzip -t dist/agentshelf-editor.vsix
+          unzip -t dist/agentpulse-editor.vsix
       - uses: actions/upload-artifact@v4
         with:
-          name: AgentShelf-VSCode
-          path: dist/agentshelf-editor.vsix
+          name: AgentPulse-VSCode
+          path: dist/agentpulse-editor.vsix
       - run: python3 -m pip install pyinstaller==6.16.0 pyobjc-framework-Cocoa==11.1 pyobjc-framework-ApplicationServices==11.1
       - run: bash build-mac.sh
       - name: Test app from ZIP
         run: |
-          ditto -x -k dist/AgentShelf-macOS-arm64.zip "$RUNNER_TEMP/package"
-          export AGENTSHELF_DATA="$RUNNER_TEMP/test-data"
-          "$RUNNER_TEMP/package/AgentShelf.app/Contents/MacOS/AgentShelf" &
+          ditto -x -k dist/AgentPulse-macOS-arm64.zip "$RUNNER_TEMP/package"
+          export AGENTPULSE_DATA="$RUNNER_TEMP/test-data"
+          "$RUNNER_TEMP/package/AgentPulse.app/Contents/MacOS/AgentPulse" &
           PID=$!
           sleep 7
           kill -0 "$PID"
-          test -f "$AGENTSHELF_DATA/seen.json"
+          test -f "$AGENTPULSE_DATA/seen.json"
           kill "$PID"
       - uses: actions/upload-artifact@v4
         with:
-          name: AgentShelf-macOS-arm64
-          path: dist/AgentShelf-macOS-arm64.zip
+          name: AgentPulse-macOS-arm64
+          path: dist/AgentPulse-macOS-arm64.zip

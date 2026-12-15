@@ -1,6 +1,6 @@
 from routing import urls, source_label, in_editor, request_editor, editor_result
 
-"""AgentShelf desktop client for Windows. Tk requires no third-party UI runtime."""
+"""AgentPulse desktop client for Windows. Tk requires no third-party UI runtime."""
 
 import ctypes as C
 from ctypes import wintypes as WT
@@ -12,7 +12,7 @@ import time
 import tkinter as tk
 from tkinter import messagebox
 from pathlib import Path
-from monitor import Monitor, base
+from monitor import Monitor, base, data_override
 from sources import NAMES, transcript
 from settings import options, pages, definitions
 from features import ReplyCards, Reminders, scoped, quiet
@@ -31,12 +31,17 @@ def save(name, value):
     tmp.replace(base / name)
 
 
-def startup(enabled):
+def startup(enabled, migrate=False):
     import winreg
 
     with winreg.CreateKey(
         winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run"
     ) as key:
+        if migrate:
+            try:
+                winreg.QueryValueEx(key, "AgentShelf")
+            except FileNotFoundError:
+                return
         if enabled:
             cmd = (
                 [sys.executable]
@@ -47,13 +52,15 @@ def startup(enabled):
                 ]
             )
             winreg.SetValueEx(
-                key, "AgentShelf", 0, winreg.REG_SZ, subprocess.list2cmdline(cmd)
+                key, "AgentPulse", 0, winreg.REG_SZ, subprocess.list2cmdline(cmd)
             )
         else:
             try:
-                winreg.DeleteValue(key, "AgentShelf")
+                winreg.DeleteValue(key, "AgentPulse")
             except FileNotFoundError:
                 pass
+        if migrate:
+            winreg.DeleteValue(key, "AgentShelf")
 
 
 def light(mode):
@@ -79,7 +86,7 @@ def work_area(root):
     return 0, 0, root.winfo_screenwidth(), root.winfo_screenheight()
 
 
-class Shelf:
+class Pulse:
     def __init__(self, root):
         self.root = root
         self.monitor = Monitor()
@@ -99,6 +106,11 @@ class Shelf:
         )
         old = read("settings.json", {})
         self.p = {k: old[k] if old.get(k) in vals else d for k, d, vals, *_ in options}
+        if sys.platform == "win32" and not data_override and self.p["login"]:
+            try:
+                startup(True, migrate=True)
+            except OSError:
+                pass
         self.rows = []
         self.visible = []
         self.hits = []
@@ -120,7 +132,7 @@ class Shelf:
         self.h = max(460, min(h, self.bottom - self.top))
         self.x = self.right - self.w - 28
         self.y = self.top + 36
-        root.title("AgentShelf")
+        root.title("AgentPulse")
         root.overrideredirect(True)
         root.attributes("-topmost", True)
         self.canvas = tk.Canvas(root, highlightthickness=0)
@@ -181,7 +193,7 @@ class Shelf:
             None, 410 + key, 0x4003, {1: 67, 2: 70, 3: 32}[key]
         ):
             self.p["key"] = self.key
-            messagebox.showwarning("AgentShelf", "快捷键已占用，请在通用设置中更换。")
+            messagebox.showwarning("AgentPulse", "快捷键已占用，请在通用设置中更换。")
             return
         if self.key:
             u.UnregisterHotKey(None, 410 + self.key)
@@ -301,8 +313,8 @@ class Shelf:
                 self.show_card()
             else:
                 messagebox.showwarning(
-                    "AgentShelf",
-                    "请打开 VS Code，确认已启用 Codex 和 AgentShelf – Codex Editor。",
+                    "AgentPulse",
+                    "请打开 VS Code 并启用最新版 AgentPulse 扩展。Codex 对话还需启用 Codex 扩展。",
                 )
         flag = base / "show"
         if flag.exists():
@@ -512,7 +524,7 @@ class Shelf:
         text(
             48,
             24,
-            banner[:14] or "AgentShelf",
+            banner[:14] or "AgentPulse",
             15,
             self.accent if banner else self.fg,
             True,
@@ -715,28 +727,32 @@ class Shelf:
         self.reset()
 
     def open(self, r):
+        alternate = sys.platform == "win32" and bool(
+            C.windll.user32.GetKeyState(0x10) & 0x8000
+        )
+        preference = self.p["open_preference"]
+        if in_editor(r, alternate, preference):
+            try:
+                ticket = request_editor(base, r)
+            except (OSError, ValueError):
+                messagebox.showerror("AgentPulse", "无法请求打开 VS Code 对话。")
+                return
+            self.pending_tabs[ticket] = (r, time.monotonic() + 12)
+            return
         if "window" in r:
             from desktop import focus
+
             if not focus(r):
                 return False
         elif r["source"] == "Codex" and sys.platform == "win32":
-            alternate = bool(C.windll.user32.GetKeyState(0x10) & 0x8000)
-            if in_editor(r, alternate):
-                try:
-                    ticket = request_editor(base, r)
-                except (OSError, ValueError):
-                    messagebox.showerror("AgentShelf", "无法请求打开 VS Code 对话。")
-                    return
-                self.pending_tabs[ticket] = (r, time.monotonic() + 12)
-                return
-            for url in urls(r, alternate):
+            for url in urls(r, alternate, preference):
                 try:
                     os.startfile(url)
                     break
                 except OSError:
                     continue
             else:
-                messagebox.showinfo("AgentShelf", "未找到可打开此对话的客户端。")
+                messagebox.showinfo("AgentPulse", "未找到可打开此对话的客户端。")
                 return
         else:
             window = tk.Toplevel(self.root)
@@ -847,10 +863,10 @@ if __name__ == "__main__":
     if sys.platform == "win32":
         C.windll.user32.SetProcessDPIAware()
         C.windll.kernel32.CreateMutexW.restype = WT.HANDLE
-        lock = C.windll.kernel32.CreateMutexW(None, False, "Local\\AgentShelfDesktop")
+        lock = C.windll.kernel32.CreateMutexW(None, False, "Local\\AgentPulseDesktop")
         if C.windll.kernel32.GetLastError() == 183:
             (base / "show").touch()
             sys.exit()
     root = tk.Tk()
-    ui = Shelf(root)
+    ui = Pulse(root)
     root.mainloop()

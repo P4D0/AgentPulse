@@ -27,7 +27,7 @@ bash build-mac.sh
 py -m pip install uiautomation==2.0.29 psutil==7.1.3
 py windows.py
 py -m pip install pyinstaller==6.16.0
-py -m PyInstaller --onefile --collect-all uiautomation --windowed --name AgentShelf windows.py
+py -m PyInstaller --onefile --collect-all uiautomation --windowed --name AgentPulse windows.py
 ```
 
 ## 测试
@@ -42,6 +42,6 @@ node tests/editor.js
 
 ## VS Code 编辑器扩展
 
-在项目根目录运行 `python3 vscode/build.py`（Windows 使用 `py vscode/build.py`），在 VS Code 扩展菜单中选择「从 VSIX 安装」，选中 `dist/agentshelf-editor.vsix`。同时启用 OpenAI Codex 扩展。无需重建主应用。
+在项目根目录运行 `python3 vscode/build.py`（Windows 使用 `py vscode/build.py`），在 VS Code 扩展菜单中选择「从 VSIX 安装」，选中 `dist/agentpulse-editor.vsix`。同时启用 OpenAI Codex 扩展。无需重建主应用。
 
-扩展使用本机配置目录下的 `editor` 子目录接收 UUID，调用 VS Code 的 `vscode.openWith` 打开 Codex 自定义编辑器。仅当活动标签页类型与会话 ID 都匹配时返回成功。卸载可在 VS Code 扩展页搜索 `agentshelf.agentshelf-editor`。
+扩展使用本机配置目录下的 `editor` 子目录接收 UUID，调用 VS Code 的 `vscode.openWith` 打开 Codex 自定义编辑器。仅当活动标签页类型与会话 ID 都匹配时返回成功。卸载可在 VS Code 扩展页搜索 `agentpulse.agentpulse-editor`。

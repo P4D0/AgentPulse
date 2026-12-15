@@ -1,6 +1,13 @@
 from sources import NAMES
 
 options = [
+    (
+        "open_preference",
+        0,
+        (0, 1, 2),
+        "打开偏好",
+        ("根据对话", "统一 VS Code", "统一本地应用"),
+    ),
     ("show_close", 1, (1, 0), "展开时显示关闭按钮", ("显示", "隐藏")),
     ("close_action", 0, (0, 1), "点击关闭后", ("最小化到托盘", "直接退出")),
     (
@@ -79,8 +86,8 @@ options.extend(
     ]
 )
 pages = [
-    ("外观", ("theme", "opacity", "preview", "font")),
-    ("对话", ("scope", "hide", "notify", "desktop", "provider")),
+    ("外观", ("theme", "opacity", "preview", "font", "hide")),
+    ("对话", ("open_preference", "scope", "notify", "desktop", "provider")),
     ("提醒", ("cards", "repeat", "timeout", "sound", "quiet")),
     ("通用", ("show_close", "close_action", "login", "key")),
 ]

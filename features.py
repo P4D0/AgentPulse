@@ -3,7 +3,32 @@ import ctypes as C
 import plistlib, time
 from pathlib import Path
 
-agent = Path.home() / "Library/LaunchAgents/io.agentshelf.login.plist"
+agent = Path.home() / "Library/LaunchAgents/io.agentpulse.login.plist"
+
+
+def import_preferences(base):
+    """Import data only, leaving the previous installation available for rollback."""
+    old = base.with_name("AgentShelf")
+    marker = base / ".imported"
+    if marker.exists():
+        return
+    for name in ("settings.json", "pins.json", "size.json", "seen.json"):
+        source, target = old / name, base / name
+        if target.exists() or source.is_symlink() or not source.is_file():
+            continue
+        try:
+            with source.open("rb") as src, target.open("xb") as dst:
+                dst.write(src.read())
+        except FileExistsError:
+            continue
+    marker.touch()
+
+
+def migrate_login(path=agent):
+    old = path.with_name("io.agentshelf.login.plist")
+    if old.is_file() and not path.exists():
+        login_start(True, path)
+        old.unlink()
 
 
 def login_start(active, path=agent):
@@ -12,7 +37,7 @@ def login_start(active, path=agent):
         return
     path.parent.mkdir(parents=True, exist_ok=True)
     conf = {
-        "Label": "io.agentshelf.login",
+        "Label": "io.agentpulse.login",
         "RunAtLoad": True,
         "ProgramArguments": [
             "/usr/bin/open",
@@ -20,7 +45,7 @@ def login_start(active, path=agent):
             str(
                 Path(sys.executable).resolve().parents[2]
                 if getattr(sys, "frozen", False)
-                else Path.home() / "Applications/AgentShelf.app"
+                else Path.home() / "Applications/AgentPulse.app"
             ),
         ],
     }

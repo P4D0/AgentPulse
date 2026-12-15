@@ -7,15 +7,20 @@ from desktop import DesktopChats
 from itertools import chain
 
 home = Path.home()
+data_override = os.getenv("AGENTPULSE_DATA") or os.getenv("AGENTSHELF_DATA")
 base = Path(
-    os.getenv("AGENTSHELF_DATA")
+    data_override
     or (
-        Path(os.environ.get("LOCALAPPDATA", home)) / "AgentShelf"
+        Path(os.environ.get("LOCALAPPDATA", home)) / "AgentPulse"
         if sys.platform == "win32"
-        else home / "Library/Application Support/AgentShelf"
+        else home / "Library/Application Support/AgentPulse"
     )
 )
 base.mkdir(parents=True, exist_ok=True)
+if not data_override:
+    from features import import_preferences
+
+    import_preferences(base)
 db = home / ".codex/state_5.sqlite"
 state = base / "seen.json"
 cache = {}

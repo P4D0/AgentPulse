@@ -1,6 +1,6 @@
 from routing import urls, source_label, in_editor, request_editor, editor_result
 import AppKit as A, fcntl, traceback, sys
-from monitor import Monitor, base, time, json
+from monitor import Monitor, base, time, json, data_override
 from sources import NAMES, transcript
 from features import ReplyCards, Hotkey, Reminders, login_start, quiet, scoped, agent
 
@@ -365,6 +365,7 @@ def settings_click(x, y):
     preview = updated["sound"] != prefs["sound"]
     if updated["desktop"] and prefs["desktop"] != updated["desktop"]:
         import ApplicationServices as AX
+
         if not AX.AXIsProcessTrustedWithOptions({AX.kAXTrustedCheckOptionPrompt: True}):
             feedback = "请在系统设置中允许辅助功能"
     prefs.update(updated)
@@ -403,7 +404,7 @@ def routing_error():
     alert = A.NSAlert.new()
     alert.setMessageText_("未能在当前 VS Code 窗口打开对话")
     alert.setInformativeText_(
-        "请确认 VS Code 已打开，并已启用 Codex 和 AgentShelf – Codex Editor 扩展。该对话仍保留原来的已读状态。"
+        "请确认 VS Code 已打开并启用最新版 AgentPulse 扩展，且对话有可读取的内容。Codex 对话还需启用 Codex 扩展。"
     )
     alert.runModal()
 
@@ -430,28 +431,30 @@ def check_tabs():
 
 def open_chat(row):
     global reader
+    alternate = bool(A.NSEvent.modifierFlags() & A.NSEventModifierFlagShift)
+    preference = prefs["open_preference"]
+    if in_editor(row, alternate, preference):
+        apps = A.NSRunningApplication.runningApplicationsWithBundleIdentifier_(
+            "com.microsoft.VSCode"
+        )
+        if not apps:
+            routing_error()
+            return False
+        apps[0].activateWithOptions_(A.NSApplicationActivateIgnoringOtherApps)
+        try:
+            ticket = request_editor(base, row)
+        except (ValueError, OSError):
+            routing_error()
+            return False
+        pending_tabs[ticket] = (row, time.monotonic() + 12)
+        return None
     if "window" in row:
         from desktop import focus
+
         return focus(row)
     if row["source"] == "Codex":
-        alternate = bool(A.NSEvent.modifierFlags() & A.NSEventModifierFlagShift)
-        if in_editor(row, alternate):
-            apps = A.NSRunningApplication.runningApplicationsWithBundleIdentifier_(
-                "com.microsoft.VSCode"
-            )
-            if not apps:
-                routing_error()
-                return False
-            apps[0].activateWithOptions_(A.NSApplicationActivateIgnoringOtherApps)
-            try:
-                ticket = request_editor(base, row)
-            except (ValueError, OSError):
-                routing_error()
-                return False
-            pending_tabs[ticket] = (row, time.monotonic() + 12)
-            return None
         workspace = A.NSWorkspace.sharedWorkspace()
-        for link in urls(row, alternate):
+        for link in urls(row, alternate, preference):
             url = A.NSURL.URLWithString_(link)
             if workspace.URLForApplicationToOpenURL_(url) and workspace.openURL_(url):
                 return True
@@ -742,7 +745,7 @@ class Back(A.NSView):
         if message and time.monotonic() < until and not settings:
             txt(message, 51, 16, W - 171, 14, mint, True)
         else:
-            txt("AgentShelf", 49, 15, 104, 17, fg, True)
+            txt("AgentPulse", 49, 15, 104, 17, fg, True)
             txt(
                 "设置" if settings else NAMES[prefs["provider"]],
                 151,
@@ -1087,7 +1090,7 @@ class MenuActions(A.NSObject):
         page = 3
         show_settings(True)
 
-    def quitShelf_(self, sender):
+    def quitPulse_(self, sender):
         app.terminate_(None)
 
 
@@ -1096,20 +1099,20 @@ def install_menu():
         A.NSVariableStatusItemLength
     )
     icon = A.NSImage.imageWithSystemSymbolName_accessibilityDescription_(
-        "bubble.left.and.bubble.right", "AgentShelf"
+        "bubble.left.and.bubble.right", "AgentPulse"
     )
     if icon:
         item.button().setImage_(icon)
     else:
-        item.button().setTitle_("AS")
-    item.button().setToolTip_("AgentShelf")
-    menu = A.NSMenu.alloc().initWithTitle_("AgentShelf")
+        item.button().setTitle_("AP")
+    item.button().setToolTip_("AgentPulse")
+    menu = A.NSMenu.alloc().initWithTitle_("AgentPulse")
     for label, selector in [
-        ("展开 AgentShelf", "showPanel:"),
+        ("展开 AgentPulse", "showPanel:"),
         ("设置…", "showPreferences:"),
-        ("退出 AgentShelf", "quitShelf:"),
+        ("退出 AgentPulse", "quitPulse:"),
     ]:
-        if selector == "quitShelf:":
+        if selector == "quitPulse:":
             menu.addItem_(A.NSMenuItem.separatorItem())
         entry = menu.addItemWithTitle_action_keyEquivalent_(label, selector, "")
         entry.setTarget_(menu_actions)
@@ -1183,6 +1186,13 @@ listing = ListView.alloc().initWithFrame_(R(0, 0, W - 14, H - 172))
 scroll.setDocumentView_(listing)
 back.addSubview_(scroll)
 win.setAlphaValue_(prefs["opacity"] / 100)
+if not data_override:
+    from features import migrate_login
+
+    try:
+        migrate_login()
+    except OSError:
+        traceback.print_exc()
 prefs["login"] = int(agent.exists())
 refresh()
 timer = A.NSTimer.scheduledTimerWithTimeInterval_target_selector_userInfo_repeats_(
@@ -1198,5 +1208,5 @@ hotkey = Hotkey()
 if not hotkey.set(prefs["key"]):
     prefs["key"] = 0
     feedback = "快捷键被占用，请换一个"
-print("AgentShelf started, shortcut:", hotkey.key)
+print("AgentPulse started, shortcut:", hotkey.key)
 app.run()

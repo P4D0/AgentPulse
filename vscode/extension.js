@@ -4,7 +4,7 @@ const path = require('path');
 const os = require('os');
 
 const dir = path.join(process.platform === 'win32' ? process.env.LOCALAPPDATA :
-  path.join(os.homedir(),'Library','Application Support'), 'AgentShelf', 'editor');
+  path.join(os.homedir(),'Library','Application Support'), 'AgentPulse', 'editor');
 const viewType = 'chatgpt.conversationEditor';
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 async function openThread(api, thread) {
@@ -37,7 +37,37 @@ async function openThread(api, thread) {
   }
 }
 exports.openThread = openThread;
+function createReader(api, context) {
+  const scheme = 'agentpulse';
+  const contents = new Map();
+  const updated = new api.EventEmitter();
+  context.subscriptions.push(updated,
+    api.workspace.registerTextDocumentContentProvider(scheme, {
+      onDidChange: updated.event,
+      provideTextDocumentContent: uri => contents.get(uri.path) ?? '请从 AgentPulse 重新打开对话。'
+    }),
+    api.workspace.onDidCloseTextDocument(doc => {
+      if (doc.uri.scheme === scheme) contents.delete(doc.uri.path);
+    }));
+  return async ({id, text}) => {
+    if (typeof id !== 'string' || !/^[a-f0-9]{64}$/.test(id) || typeof text !== 'string' || !text)
+      throw new Error('Invalid preview');
+    const uri = api.Uri.from({scheme, path:'/'+id+'/对话记录-'+id.slice(0,8)+'.txt'});
+    const groups = api.window.tabGroups;
+    const matches = tab => tab?.input?.uri?.scheme === scheme && tab.input.uri.path === uri.path;
+    const group = [groups.activeTabGroup, ...groups.all].find(g => g.tabs.some(matches));
+    contents.set(uri.path, text);
+    updated.fire(uri);
+    const doc = await api.workspace.openTextDocument(uri);
+    await api.window.showTextDocument(doc, {
+      viewColumn: group?.viewColumn ?? api.ViewColumn.Active, preview:false, preserveFocus:false
+    });
+    if (api.window.activeTextEditor?.document !== doc) throw new Error('Preview did not gain focus');
+  };
+}
+exports.createReader = createReader;
 exports.activate = context => {
+  const read = createReader(vscode, context);
   fs.mkdirSync(dir, {recursive:true, mode:0o700});
   const token = require('crypto').randomUUID();
   const active = path.join(dir,'active');
@@ -50,13 +80,17 @@ exports.activate = context => {
   async function show(thread, request) {
     let result = 'failed';
     try {
-      const ext = vscode.extensions.getExtension('openai.chatgpt');
-      if (!ext) throw new Error('Codex extension unavailable');
-      await ext.activate();
-      await openThread(vscode, thread);
+      if (uuid.test(thread)) {
+        const ext = vscode.extensions.getExtension('openai.chatgpt');
+        if (!ext) throw new Error('Codex extension unavailable');
+        await ext.activate();
+        await openThread(vscode, thread);
+      } else {
+        await read(JSON.parse(thread));
+      }
       result = 'opened';
     } catch(err) {
-      vscode.window.showErrorMessage('AgentShelf 无法打开对话，请检查 Codex 扩展是否已启用。');
+      vscode.window.showErrorMessage('AgentPulse 无法打开对话，请检查相应扩展是否已启用。');
     } finally {
       fs.writeFileSync(path.join(dir,request+'.result'),result);
     }
@@ -68,13 +102,13 @@ exports.activate = context => {
         if(!/^[a-f0-9]{32}\.request$/.test(name)) continue;
         const file=path.join(dir,name);
         const stat=fs.lstatSync(file);
-        if(!stat.isFile() || stat.size!==36)continue;
+        if(!stat.isFile() || stat.size>8*1024*1024)continue;
         const thread=fs.readFileSync(file,'utf8');
         fs.unlinkSync(file);
-        if(uuid.test(thread) && Date.now()-stat.mtimeMs < 10000)
+        if(Date.now()-stat.mtimeMs < 10000)
           queue=queue.then(()=>show(thread,name.slice(0,32))).catch(()=>{});
       }
-    } catch(err) { if(err.code!=='ENOENT') console.warn('AgentShelf request failed',err.code); }
+    } catch(err) { if(err.code!=='ENOENT') console.warn('AgentPulse request failed',err.code); }
   }
   const watcher=fs.watch(dir,(_,name)=>{if(!name || name.endsWith('.request'))check();});
   context.subscriptions.push({dispose(){watcher.close();}});

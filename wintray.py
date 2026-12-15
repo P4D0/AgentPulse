@@ -35,7 +35,7 @@ class Tray:
         self.user.LoadIconW.restype = w.HICON
         icon = self.user.LoadIconW(None, 32512)
         self.data = NotifyIcon(
-            c.sizeof(NotifyIcon), self.window, 1, 7, 0x8045, icon, "AgentShelf"
+            c.sizeof(NotifyIcon), self.window, 1, 7, 0x8045, icon, "AgentPulse"
         )
         proc = c.WINFUNCTYPE(
             c.c_ssize_t, w.HWND, w.UINT, w.WPARAM, w.LPARAM, c.c_size_t, c.c_size_t

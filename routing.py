@@ -56,19 +56,20 @@ def source_label(row):
     )
 
 
-def urls(row, alternate=False):
+def urls(row, alternate=False, preference=0):
     try:
         ident = str(UUID(row["id"]))
     except (AttributeError, ValueError, TypeError):
         return ()
     # Exactly one destination. An editor request never launches a desktop URI.
-    if in_editor(row, alternate):
+    if in_editor(row, alternate, preference):
         return ("openai-codex://route/local/" + ident,)
     return ("codex://threads/" + ident,)
 
 
-def in_editor(row, alternate=False):
-    return (row.get("client") == "VS Code") != alternate
+def in_editor(row, alternate=False, preference=0):
+    use_editor = {1: True, 2: False}.get(preference, row.get("client") == "VS Code")
+    return use_editor != alternate
 
 
 def request_editor(base, row):
@@ -78,8 +79,30 @@ def request_editor(base, row):
     directory = base / "editor"
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     ticket = directory / uuid4().hex
-    ticket.write_text(str(UUID(row["id"])), encoding="ascii")
-    ticket.replace(ticket.with_suffix(".request"))
+    if row.get("source", "Codex") == "Codex":
+        content = str(UUID(row["id"]))
+    else:
+        from hashlib import sha256
+        from sources import transcript
+
+        text = transcript(row) if row.get("path") else row.get("preview", "")
+        if not text.strip():
+            raise ValueError("No readable conversation")
+        content = json.dumps(
+            {
+                "id": sha256(row["id"].encode()).hexdigest(),
+                "text": row["source"] + " · " + row["title"] + "\n\n" + text[-1000000:],
+            },
+            ensure_ascii=False,
+        )
+    try:
+        with os.fdopen(
+            os.open(ticket, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "wb"
+        ) as stream:
+            stream.write(content.encode("utf-8"))
+        ticket.replace(ticket.with_suffix(".request"))
+    finally:
+        ticket.unlink(missing_ok=True)
     return ticket
 
 
