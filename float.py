@@ -1,0 +1,1065 @@
+import AppKit as A, fcntl, traceback, sys
+from monitor import Monitor, base, time, json
+from sources import NAMES, transcript
+from features import ReplyCards, Hotkey, Reminders, login_start, quiet, scoped, agent
+
+lock = open(base / "running.lock", "w")
+try:
+    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+except BlockingIOError:
+    (base / "show").touch()
+    sys.exit()
+app = A.NSApplication.sharedApplication()
+app.setActivationPolicy_(A.NSApplicationActivationPolicyAccessory)
+R = A.NSMakeRect
+W, H = 392, 564
+ROW = 78
+size_file = base / "size.json"
+
+
+def resize_frame(f, edge, dx, dy, s):
+    l, b = f.origin
+    r, t = A.NSMaxX(f), A.NSMaxY(f)
+    if "l" in edge:
+        l = min(r - 334, max(s.origin.x, l + dx))
+    if "r" in edge:
+        r = max(l + 334, min(A.NSMaxX(s), r + dx))
+    if "t" in edge:
+        t = max(b + 410, min(A.NSMaxY(s), t + dy))
+    if "b" in edge:
+        b = min(t - 410, max(s.origin.y, b + dy))
+    return R(l, b, r - l, t - b)
+
+
+def layout(frame):
+    global W, H
+    W, H = map(round, frame.size)
+    win.setFrame_display_(frame, False)
+    search.setFrame_(R(16, 96, W - 32, 26))
+    scroll.setFrame_(R(7, 130, W - 14, H - 172))
+    render()
+    win.invalidateCursorRectsForView_(back)
+    win.invalidateShadow()
+
+
+GRIP = 30
+
+
+def edges(x, y):
+    if x >= W - GRIP and y >= H - GRIP:
+        return "rb"
+
+    return ("l" if x < 7 else "r" if x >= W - 7 else "") + (
+        "t" if y < 7 else "b" if y >= H - 7 else ""
+    )
+
+
+bg = "192025"
+fg = "F4F7F8"
+muted = "9BAAB2"
+mint = "6EE7C1"
+blue = "86BFFF"
+labels = {
+    "new": ("新回复", mint),
+    "run": ("回复中", blue),
+    "done": ("已完成", muted),
+    "stop": ("已中断", "D4AC80"),
+    "fail": ("失败", "FF967F"),
+    "unknown": ("历史", muted),
+    "idle": ("待确认", "D4AC80"),
+}
+day = {
+    bg: "FAFBFD",
+    fg: "172634",
+    muted: "536779",
+    mint: "007660",
+    blue: "175BB0",
+    "404D55": "BDCAD4",
+    "354049": "E3EBF1",
+    "242E35": "EFF3F7",
+    "203A36": "DDF5ED",
+    "223241": "E5F0FD",
+    "293239": "DEE6EC",
+    "C4D0D6": "394E61",
+    "D4AC80": "92520C",
+    "FF967F": "BB362D",
+}
+
+
+def apply_theme():
+    global light, ROW
+    mode = prefs["theme"]
+    names = [A.NSAppearanceNameAqua, A.NSAppearanceNameDarkAqua]
+    light = mode == 1 or (
+        mode == 2
+        and app.effectiveAppearance().bestMatchFromAppearancesWithNames_(names)
+        == names[0]
+    )
+    win.setAppearance_(A.NSAppearance.appearanceNamed_(names[0 if light else 1]))
+    ROW = (78 if prefs["preview"] else 57) + (prefs["font"] - 14) * (
+        3 if prefs["preview"] else 2
+    )
+
+
+def color(h):
+    if light:
+        h = day.get(h, h)
+    return A.NSColor.colorWithSRGBRed_green_blue_alpha_(
+        *[int(h[i : i + 2], 16) / 255 for i in (0, 2, 4)], 1
+    )
+
+
+def stroke(c, width):
+    color(c).setStroke()
+    path = A.NSBezierPath.bezierPath()
+    path.setLineWidth_(width)
+    path.setLineCapStyle_(A.NSLineCapStyleRound)
+    path.setLineJoinStyle_(A.NSLineJoinStyleRound)
+    return path
+
+
+def logo():
+    # Open speech bubble with a four-point glint.
+    p = stroke(mint, 1.9)
+    p.moveToPoint_((27, 17))
+    p.lineToPoint_((22, 17))
+    p.curveToPoint_controlPoint1_controlPoint2_((17, 22), (19, 17), (17, 19))
+    p.lineToPoint_((17, 30))
+    p.curveToPoint_controlPoint1_controlPoint2_((21, 35), (17, 33), (18, 34))
+    for q in [(21, 39), (27, 35), (33, 35)]:
+        p.lineToPoint_(q)
+    p.curveToPoint_controlPoint1_controlPoint2_((38, 30), (36, 35), (38, 33))
+    p.lineToPoint_((38, 27))
+    p.moveToPoint_((22, 26))
+    p.lineToPoint_((30, 26))
+    p.stroke()
+    p = stroke(mint, 1.6)
+    p.moveToPoint_((36, 12))
+    for end in [(42, 18), (36, 24), (30, 18), (36, 12)]:
+        p.curveToPoint_controlPoint1_controlPoint2_(end, (36, 18), (36, 18))
+    p.stroke()
+
+
+def pin_icon(x, y, active):
+    p = stroke(mint if active else muted, 1.9 if active else 1.35)
+    p.moveToPoint_((x - 4, y - 8))
+    for dx, dy in [
+        (7, -8),
+        (6, -6),
+        (6, -1),
+        (9, 2),
+        (-3, 2),
+        (0, -1),
+        (0, -6),
+        (-1, -8),
+    ]:
+        p.lineToPoint_((x + dx - 3, y + dy))
+    p.closePath()
+    if active:
+        color(mint).setFill()
+        p.fill()
+    p.moveToPoint_((x, y + 2))
+    p.lineToPoint_((x, y + 8))
+    p.stroke()
+
+
+def box(x, y, w, h, c, r=0):
+    color(c).setFill()
+    A.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(
+        R(x, y, w, h), r, r
+    ).fill()
+
+
+def txt(s, x, y, w, size=13, c=fg, bold=False, align=0, height=None):
+    style = A.NSMutableParagraphStyle.new()
+    style.setLineBreakMode_(A.NSLineBreakByTruncatingTail)
+    style.setAlignment_(
+        (A.NSTextAlignmentLeft, A.NSTextAlignmentRight, A.NSTextAlignmentCenter)[align]
+    )
+    A.NSString.stringWithString_(s).drawInRect_withAttributes_(
+        R(x, y, w, height or size + 7),
+        {
+            A.NSFontAttributeName: A.NSFont.systemFontOfSize_weight_(
+                size, 0.32 if bold else 0
+            ),
+            A.NSForegroundColorAttributeName: color(c),
+            A.NSParagraphStyleAttributeName: style,
+        },
+    )
+
+
+def age(t):
+    d = max(0, time.time() - t)
+    if d < 60:
+        return "刚刚"
+    if d < 3600:
+        return f"{int(d // 60)} 分钟前"
+    if d < 86400:
+        return f"{int(d // 3600)} 小时前"
+    return time.strftime("%m/%d", time.localtime(t))
+
+
+settings = False
+pref_file = base / "settings.json"
+pin_file = base / "pins.json"
+
+
+def load_pins():
+    try:
+        data = json.loads(pin_file.read_text())
+    except (ValueError, OSError):
+        return []
+    return [i for i in data if isinstance(i, str)] if isinstance(data, list) else []
+
+
+pins = load_pins()
+
+
+def flip_pin(i):
+    if i in pins:
+        pins.remove(i)
+    else:
+        pins.insert(0, i)
+    tmp = pin_file.with_suffix(".tmp")
+    tmp.write_text(json.dumps(pins))
+    tmp.replace(pin_file)
+    render(True)
+
+
+from settings import options, definitions, pages
+
+page = 0
+feedback = ""
+hotkey = None
+reminders = Reminders()
+message = ""
+until = 0
+overdue = False
+
+
+def sound():
+    if prefs["sound"]:
+        clip = A.NSSound.soundNamed_(["", "Tink", "Pop", "Glass"][prefs["sound"]])
+        if clip:
+            clip.setVolume_(0.35)
+            clip.play()
+
+
+def load_prefs():
+    try:
+        data = json.loads(pref_file.read_text())
+    except (ValueError, OSError):
+        data = {}
+    return {
+        k: data[k]
+        if isinstance(data, dict) and type(data.get(k)) is int and data[k] in values
+        else default
+        for k, default, values, *_ in options
+    }
+
+
+prefs = load_prefs()
+
+
+def show_settings(value):
+    global settings
+    settings = value
+    win.makeFirstResponder_(None)
+    scroll.setHidden_(value)
+    search.setHidden_(value)
+    back.setNeedsDisplay_(True)
+
+
+def settings_row(i):
+    step = min(103, (H - 172) // len(pages[page][1]))
+    return 94 + i * step, step
+
+
+def draw_settings():
+    box(15, 51, 304, 33, "242E35", 10)
+    for j, (label, _) in enumerate(pages):
+        x = 15 + j * 76
+        if page == j:
+            box(x + 3, 54, 70, 27, "354049", 8)
+        txt(label, x, 58, 76, 13, mint if page == j else muted, page == j, 2)
+    for i, key in enumerate(pages[page][1]):
+        _, _, values, title, captions = definitions[key]
+        y, step = settings_row(i)
+        txt(title, 19, y, 295, 13, fg, True)
+        height = min(step - 25, 38)
+        box(16, y + 20, 302, height, "242E35", 9)
+        width = 302 / len(values)
+        for j, value in enumerate(values):
+            x = 16 + j * width
+            selected = prefs[key] == value
+            if selected:
+                box(x + 3, y + 23, width - 6, height - 6, mint, 7)
+            txt(
+                captions[j],
+                x,
+                y + 20 + (height - 17) / 2,
+                width,
+                12,
+                bg if selected else fg,
+                selected,
+                2,
+            )
+    if page == 3 and H >= 490:
+        txt("隐藏后再次按快捷键可展开浮窗。", 18, 304, 296, 12, muted)
+        txt("退出后可从桌面重新打开。", 18, 326, 296, 12, muted)
+    if page == 1 and H >= 600:
+        txt("仅置顶没有对话时，切回全部即可添加。", 18, 498, 300, 12, muted)
+    box(16, H - 77, 302, 34, "354049", 10)
+    txt("返回对话", 16, H - 70, 302, 14, fg, True, 2)
+    txt(
+        feedback or "更改自动保存在本机",
+        20,
+        H - 32,
+        220,
+        12,
+        "FF967F" if feedback else muted,
+    )
+    txt("恢复默认", 238, H - 32, 76, 12, mint, False, 1)
+
+
+def settings_click(x, y):
+    global page, feedback
+    feedback = ""
+    if 15 <= x < 319 and 51 <= y <= 84:
+        page = int((x - 15) // 76)
+        back.setNeedsDisplay_(True)
+        return
+    if 16 <= x <= 318 and H - 77 <= y <= H - 43:
+        return show_settings(False)
+    updated = prefs.copy()
+    if 232 <= x <= 320 and H - 40 <= y < H - 7:
+        updated.update({k: d for k, d, *_ in options})
+    else:
+        for i, key in enumerate(pages[page][1]):
+            values = definitions[key][2]
+            top, step = settings_row(i)
+            if 16 <= x < 318 and top + 20 <= y <= top + 20 + min(step - 25, 38):
+                updated[key] = values[int((x - 16) * len(values) / 302)]
+                break
+        else:
+            return
+    back.setNeedsDisplay_(True)
+    if hotkey and not hotkey.set(updated["key"]):
+        feedback = "快捷键被占用，请换一个"
+        return
+    try:
+        if updated["login"] != prefs["login"]:
+            login_start(updated["login"])
+        tmp = pref_file.with_suffix(".tmp")
+        tmp.write_text(json.dumps(updated))
+        tmp.replace(pref_file)
+    except OSError:
+        if hotkey:
+            hotkey.set(prefs["key"])
+        feedback = "保存失败，请检查本机权限"
+        return
+    preview = updated["sound"] != prefs["sound"]
+    prefs.update(updated)
+    if preview and not quiet(prefs["quiet"], time.localtime().tm_hour):
+        sound()
+    apply_theme()
+    win.setAlphaValue_(prefs["opacity"] / 100)
+    render(True)
+
+
+def shortcut():
+    dismiss_card()
+    if win.isVisible() and not mini:
+        win.orderOut_(None)
+    else:
+        if mini:
+            toggle()
+        if settings:
+            show_settings(False)
+        win.orderFrontRegardless()
+
+
+class Panel(A.NSPanel):
+    def canBecomeKeyWindow(self):
+        return True
+
+    def cancelOperation_(self, sender):
+        show_settings(False) if settings else toggle()
+
+
+reader = None
+
+
+def open_chat(row):
+    global reader
+    if row["source"] == "Codex":
+        return A.NSWorkspace.sharedWorkspace().openURL_(
+            A.NSURL.URLWithString_("codex://threads/" + row["id"])
+        )
+    try:
+        text = transcript(row)
+    except OSError:
+        return False
+    if reader is None:
+        reader = A.NSWindow.alloc().initWithContentRect_styleMask_backing_defer_(
+            R(0, 0, 610, 560),
+            A.NSWindowStyleMaskTitled
+            | A.NSWindowStyleMaskClosable
+            | A.NSWindowStyleMaskResizable,
+            A.NSBackingStoreBuffered,
+            False,
+        )
+        reader.setReleasedWhenClosed_(False)
+        reader.center()
+        pane = A.NSScrollView.alloc().initWithFrame_(reader.contentView().bounds())
+        pane.setHasVerticalScroller_(True)
+        view = A.NSTextView.alloc().initWithFrame_(pane.bounds())
+        view.setEditable_(False)
+        view.setAutoresizingMask_(A.NSViewWidthSizable)
+        view.setTextContainerInset_((18, 16))
+        pane.setDocumentView_(view)
+        reader.setContentView_(pane)
+    reader.setAppearance_(win.appearance())
+    reader.setTitle_(row["source"] + " · " + row["title"])
+    view = reader.contentView().documentView()
+    view.setString_(text)
+    view.setFont_(A.NSFont.systemFontOfSize_(prefs["font"]))
+    view.scrollRangeToVisible_((view.textStorage().length(), 0))
+    reader.makeKeyAndOrderFront_(None)
+    app.activateIgnoringOtherApps_(True)
+    return True
+
+
+cards = ReplyCards()
+
+
+def dismiss_card():
+    cards.items.clear()
+    popup.orderOut_(None)
+
+
+def card_height():
+    return 110 if prefs["preview"] else 82
+
+
+def present_card():
+    if not cards.items:
+        return dismiss_card()
+    s = visible()
+    f = win.frame()
+    w = 352
+    total = card_height() * len(cards.items)
+    h = min(total, max(card_height(), int(s.size.height) - 24))
+    x = max(s.origin.x, min(f.origin.x, A.NSMaxX(s) - w))
+    y = max(s.origin.y, min(A.NSMaxY(f) - h, A.NSMaxY(s) - h))
+    popup.setFrame_display_(R(x, y, w, h), True)
+    popup.setAppearance_(win.appearance())
+    cardlist.setFrameSize_((w, total))
+    cardlist.scrollPoint_((0, 0))
+    cardlist.setNeedsDisplay_(True)
+    popup.orderFrontRegardless()
+
+
+class ReplyView(A.NSView):
+    def isFlipped(self):
+        return True
+
+    def acceptsFirstMouse_(self, event):
+        return True
+
+    def drawRect_(self, rect):
+        step = card_height()
+        for i in range(
+            max(0, int(rect.origin.y // step)),
+            min(len(cards.items), int(A.NSMaxY(rect) // step) + 1),
+        ):
+            row = cards.items[i]
+            y = i * step
+            box(1, y + 2, 350, step - 4, mint, 15)
+            box(2, y + 3, 348, step - 6, bg, 14)
+            box(17, y + 19, 7, 7, mint, 4)
+            txt("新回复  ·  " + row["source"], 32, y + 13, 188, 13, mint, True)
+            if len(cards.items) > 1:
+                txt(
+                    "共 " + str(len(cards.items)) + " 条",
+                    209,
+                    y + 13,
+                    87,
+                    12,
+                    muted,
+                    False,
+                    1,
+                )
+            txt("×", 306, y + 7, 29, 21, muted, False, 2)
+            txt(row["title"], 16, y + 39, 314, prefs["font"], fg, True)
+            if prefs["preview"]:
+                txt(
+                    row["preview"] or "点击查看对话",
+                    16,
+                    y + 69,
+                    314,
+                    prefs["font"] - 1,
+                    muted,
+                )
+
+    def mouseDown_(self, event):
+        x, y = self.convertPoint_fromView_(event.locationInWindow(), None)
+        i = int(y // card_height())
+        if not 0 <= i < len(cards.items):
+            return
+        row = cards.items[i]
+        if not (x > 299 and y % card_height() < 37):
+            if row.get("summary"):
+                global tab
+                dismiss_card()
+                if mini:
+                    toggle()
+                show_settings(False)
+                tab = 2
+                search.setStringValue_("")
+                render(True)
+                win.orderFrontRegardless()
+                return
+            if not open_chat(row):
+                return
+            monitor.mark([row])
+        cards.items.pop(i)
+        cards.end = time.monotonic() + prefs["notify"]
+        present_card()
+        refresh()
+
+    def resetCursorRects(self):
+        self.addCursorRect_cursor_(self.visibleRect(), A.NSCursor.pointingHandCursor())
+
+
+class ListView(A.NSView):
+    def isFlipped(self):
+        return True
+
+    def drawRect_(self, rect):
+        if not shown:
+            txt("这里暂时没有对话", 0, 120, W, 14, muted, False, 2)
+        for i in range(
+            max(0, int(rect.origin.y // ROW)),
+            min(len(shown), int(A.NSMaxY(rect) // ROW) + 1),
+        ):
+            row = shown[i]
+            y = i * ROW
+            k = row["status"]
+            label, c = ("已超时", "D4AC80") if late(row) else labels[k]
+            if k in ("new", "run"):
+                box(2, y + 1, W - 18, ROW - 3, "203A36" if k == "new" else "223241", 10)
+            box(13, y + 16, 7, 7, c, 4)
+            font = prefs["font"]
+            delta = font - 14
+            txt(row["title"], 29, y + 8, W - 90, font, fg, True)
+            msg = row["preview"] or {
+                "run": "正在等待模型回复…",
+                "stop": "对话已中断，暂无回复",
+                "fail": "请求失败，暂无回复",
+            }.get(k, "暂无可用回复")
+            if prefs["preview"]:
+                txt(
+                    msg,
+                    29,
+                    y + 30 + delta,
+                    W - 59,
+                    font - 1,
+                    "C4D0D6" if row["preview"] else muted,
+                    height=18 + delta,
+                )
+            pin_icon(W - 39, y + 19, row["id"] in pins)
+            meta = y + ROW - 25 - delta
+            txt(label, 29, meta, 62, 11 + delta, c, True)
+            txt(
+                row["source"] + " · " + row["project"],
+                91,
+                meta,
+                W - 213,
+                11 + delta,
+                muted,
+            )
+            txt(age(row["ts"]), W - 120, meta, 91, 11 + delta, muted, False, 1)
+            if k not in ("new", "run"):
+                box(29, y + ROW - 1, W - 57, 1, "293239")
+
+    def mouseDown_(self, e):
+        x, y = self.convertPoint_fromView_(e.locationInWindow(), None)
+        i = int(y // ROW)
+        if 0 <= i < len(shown):
+            row = shown[i]
+            if W - 56 <= x <= W - 22 and y % ROW < 35:
+                return flip_pin(row["id"])
+            if open_chat(row):
+                monitor.mark([row])
+                refresh()
+            else:
+                A.NSBeep()
+
+    def resetCursorRects(self):
+        self.addCursorRect_cursor_(self.visibleRect(), A.NSCursor.pointingHandCursor())
+
+
+class Back(A.NSView):
+    sizing = None
+
+    def resetCursorRects(self):
+        if mini:
+            return
+        self.addCursorRect_cursor_(R(0, 0, 7, H), A.NSCursor.resizeLeftRightCursor())
+        self.addCursorRect_cursor_(
+            R(W - 7, 0, 7, H - GRIP), A.NSCursor.resizeLeftRightCursor()
+        )
+        self.addCursorRect_cursor_(R(0, 0, W, 7), A.NSCursor.resizeUpDownCursor())
+        self.addCursorRect_cursor_(
+            R(0, H - 7, W - GRIP, 7), A.NSCursor.resizeUpDownCursor()
+        )
+        diagonal = A.NSCursor.frameResizeCursorFromPosition_inDirections_(
+            A.NSCursorFrameResizePositionBottomRight, A.NSCursorFrameResizeDirectionsAll
+        )
+        self.addCursorRect_cursor_(R(W - GRIP, H - GRIP, GRIP, GRIP), diagonal)
+
+    def acceptsFirstMouse_(self, event):
+        return True
+
+    def isFlipped(self):
+        return True
+
+    def drawRect_(self, rect):
+        w, h = self.bounds().size
+        if hidden:
+            box(0, 0, w, h, bg, 5)
+            box(
+                3,
+                3,
+                w - 6,
+                h - 6,
+                mint if nnew else "D4AC80" if overdue else blue if nrun else muted,
+                2,
+            )
+            return
+        box(0, 0, w, h, "404D55", 17)
+        box(1, 1, w - 2, h - 2, bg, 16)
+        logo()
+        if mini:
+            if message and time.monotonic() < until:
+                txt(message, 46, 17, 139, 13, mint, True, 2)
+            else:
+                txt(f"{nnew} 新回复", 49, 17, 70, 13, mint, True)
+                txt(f"{nrun} 回复中", 119, 17, 68, 13, blue, True)
+            color(fg).setStroke()
+            arrows = A.NSBezierPath.bezierPath()
+            arrows.setLineWidth_(1.8)
+            arrows.setLineCapStyle_(A.NSLineCapStyleRound)
+            arrows.setLineJoinStyle_(A.NSLineJoinStyleRound)
+            for d in (-1, 1):
+
+                def pt(x, y):
+                    return A.NSMakePoint(194 + d * x, 27 - d * y)
+
+                arrows.moveToPoint_(pt(1, 7))
+                arrows.lineToPoint_(pt(7, 7))
+                arrows.lineToPoint_(pt(7, 1))
+                arrows.moveToPoint_(pt(7, 7))
+                arrows.lineToPoint_(pt(2, 2))
+            arrows.stroke()
+            return
+        grip = stroke(muted, 1.5)
+        for d in (15, 21):
+            grip.moveToPoint_((W - d, H - 9))
+            grip.lineToPoint_((W - 9, H - d))
+        grip.stroke()
+        if message and time.monotonic() < until and not settings:
+            txt(message, 51, 16, W - 171, 14, mint, True)
+        else:
+            txt("AgentShelf", 49, 15, 104, 17, fg, True)
+            txt(
+                "设置" if settings else NAMES[prefs["provider"]],
+                151,
+                18,
+                W - 269,
+                12,
+                muted,
+            )
+        txt("⚙︎", W - 113, 13, 32, 20, mint if settings else muted, False, 2)
+        txt("−", W - 77, 11, 30, 21, muted, False, 2)
+        txt("×", W - 43, 11, 30, 21, muted, False, 2)
+        if settings:
+            A.NSGraphicsContext.saveGraphicsState()
+            transform = A.NSAffineTransform.transform()
+            transform.translateXBy_yBy_((W - 334) / 2, 0)
+            transform.concat()
+            draw_settings()
+            A.NSGraphicsContext.restoreGraphicsState()
+            return
+        for j, (label, count, c) in enumerate(
+            [
+                (("全部", "近 7 天", "置顶")[prefs["scope"]], len(filtered), fg),
+                ("回复中", nrun, blue),
+                ("新回复", nnew, mint),
+            ]
+        ):
+            step = (W - 22) / 3
+            x = 13 + step * j
+            if tab == j:
+                box(x, 54, step - 5, 31, "354049", 9)
+            txt(f"{label}  {count}", x, 60, step - 5, 13, c, tab == j, 2)
+        box(15, H - 39, W - 30, 1, "354049")
+        box(19, H - 21, 6, 6, mint if online else "FF967F", 3)
+        txt(
+            (
+                "免打扰中"
+                if quiet(prefs["quiet"], time.localtime().tm_hour)
+                else "本机同步 · 每 3 秒"
+            )
+            if online
+            else "同步失败，正在重试",
+            32,
+            H - 27,
+            157,
+            12,
+            muted,
+        )
+        txt("全部标为已读", W - 146, H - 27, 109, 12, mint if nnew else muted, False, 1)
+
+    def mouseDown_(self, e):
+        global tab
+        x, y = self.convertPoint_fromView_(e.locationInWindow(), None)
+        if mini:
+            if hidden:
+                reveal(prefs["hide"])
+            elif x > 174:
+                toggle()
+            else:
+                self.offset = (x, 54 - y)
+        elif edges(x, y):
+            self.sizing = (
+                win.frame(),
+                edges(x, y),
+                win.convertPointToScreen_(e.locationInWindow()),
+                visible(),
+            )
+        elif y < 50:
+            if x >= W - 44:
+                app.terminate_(None)
+            elif x >= W - 81:
+                toggle()
+            elif x >= W - 116:
+                show_settings(not settings)
+            elif e.clickCount() == 2:
+                toggle()
+            else:
+                win.performWindowDragWithEvent_(e)
+        elif settings:
+            settings_click(x - (W - 334) / 2, y)
+        elif 53 <= y <= 86:
+            tab = max(0, min(2, int((x - 13) // ((W - 22) / 3))))
+            render(True)
+        elif H - 37 < y < H - 7 and W - 137 < x < W - 32:
+            monitor.mark(filtered)
+            refresh()
+
+    offset = None
+
+    def mouseDragged_(self, e):
+        if self.sizing:
+            f, edge, start, screen = self.sizing
+            x, y = win.convertPointToScreen_(e.locationInWindow())
+            layout(
+                resize_frame(f, edge, round(x - start.x), round(y - start.y), screen)
+            )
+        elif mini and self.offset:
+            x, y = A.NSEvent.mouseLocation()
+            win.setFrameOrigin_((x - self.offset[0], y - self.offset[1]))
+
+    def mouseUp_(self, e):
+        global restore
+        if self.sizing:
+            self.sizing = None
+            size_file.write_text(json.dumps([W, H]))
+            return
+        if mini and self.offset:
+            self.offset = None
+            f = win.frame()
+            target = dock(f, visible())
+            if f.origin != docked.origin:
+                restore = fit(target, visible(), W, H)
+            snap(target)
+
+    def hover_(self, timer):
+        if hotkey and hotkey.pending:
+            hotkey.pending = False
+            shortcut()
+        if cards.items:
+            if cards.tick(
+                time.monotonic(),
+                A.NSPointInRect(A.NSEvent.mouseLocation(), popup.frame()),
+            ):
+                return
+            dismiss_card()
+        if win.isVisible() and mini and self.offset is None:
+            check_hover(A.NSEvent.mouseLocation(), time.monotonic())
+
+    def tick_(self, timer):
+        if prefs["theme"] == 2:
+            apply_theme()
+        flag = base / "show"
+        if flag.exists():
+            flag.unlink()
+            if mini:
+                toggle()
+            win.orderFrontRegardless()
+        refresh()
+
+    def search_(self, sender):
+        render(True)
+
+
+def visible():
+    return (win.screen() or A.NSScreen.mainScreen()).visibleFrame()
+
+
+def fit(f, s, w, h):
+    x = max(s.origin.x, min(f.origin.x, A.NSMaxX(s) - w))
+    y = max(s.origin.y, min(A.NSMaxY(f), A.NSMaxY(s)) - h)
+    return R(x, y, w, h)
+
+
+def dock(f, s):
+    small = fit(f, s, 214, 54)
+    x, y = small.origin
+    l, b = s.origin
+    r, t = A.NSMaxX(s), A.NSMaxY(s)
+    options = [
+        (f.origin.x - l, l, y),
+        (r - A.NSMaxX(f), r - 214, y),
+        (t - A.NSMaxY(f), x, t - 54),
+        (f.origin.y - b, x, b),
+    ]
+    _, x, y = min(options, key=lambda a: a[0])
+    return R(x, y, 214, 54)
+
+
+hidden = False
+deadline = 0
+
+
+def handle(f, s):
+    x, y = f.origin
+    if x == s.origin.x:
+        return R(x, y, 10, 54)
+    if A.NSMaxX(f) == A.NSMaxX(s):
+        return R(x + 204, y, 10, 54)
+    return R(x + 80, y if y == s.origin.y else y + 44, 54, 10)
+
+
+def reveal(seconds=1.3):
+    global hidden, deadline
+    if hidden:
+        hidden = False
+        win.setFrame_display_animate_(docked, True, True)
+        back.setNeedsDisplay_(True)
+        win.invalidateShadow()
+    deadline = time.monotonic() + seconds
+
+
+def check_hover(point, now):
+    global hidden, deadline
+    if not prefs["hide"]:
+        return
+    if A.NSPointInRect(point, win.frame()):
+        if hidden:
+            reveal(prefs["hide"])
+        deadline = max(deadline, now + prefs["hide"])
+    elif not hidden and now >= deadline:
+        hidden = True
+        win.setFrame_display_animate_(handle(docked, visible()), True, True)
+        back.setNeedsDisplay_(True)
+        win.invalidateShadow()
+
+
+def snap(target):
+    global docked
+    docked = target
+    reveal(prefs["hide"])
+    win.setFrame_display_animate_(target, True, True)
+
+
+def toggle():
+    dismiss_card()
+    global mini, restore, hidden
+    hidden = False
+    s = visible()
+    if not mini:
+        if settings:
+            show_settings(False)
+        restore = win.frame()
+        mini = True
+        scroll.setHidden_(True)
+        search.setHidden_(True)
+        win.setFrame_display_animate_(fit(restore, s, 214, 54), True, True)
+        snap(dock(restore, s))
+    else:
+        target = fit(restore, s, W, H)
+        win.setFrame_display_animate_(fit(target, s, 214, 54), True, True)
+        mini = False
+        win.setFrame_display_animate_(target, True, True)
+        scroll.setHidden_(False)
+        search.setHidden_(False)
+    back.setNeedsDisplay_(True)
+    win.invalidateShadow()
+
+
+def late(r):
+    return (
+        prefs["timeout"]
+        and r["status"] == "run"
+        and time.time() - r["ts"] >= prefs["timeout"] * 60
+    )
+
+
+def render(reset=False):
+    global shown, nnew, nrun, filtered, overdue
+    filtered = scoped(
+        [
+            r
+            for r in rows
+            if not prefs["provider"] or r["source"] == NAMES[prefs["provider"]]
+        ],
+        pins,
+        prefs["scope"],
+        time.time(),
+    )
+    overdue = any(late(r) for r in filtered)
+    nnew = sum(r["status"] == "new" for r in filtered)
+    nrun = sum(r["status"] == "run" for r in filtered)
+    q = search.stringValue().strip().casefold()
+    shown = [
+        r
+        for r in filtered
+        if (not tab or r["status"] == ("run" if tab == 1 else "new"))
+        and q in (r["title"] + " " + r["project"] + " " + r["source"]).casefold()
+    ]
+    order = {i: j for j, i in enumerate(pins)}
+    shown.sort(key=lambda r: order.get(r["id"], len(order)))
+    listing.setFrameSize_(A.NSMakeSize(W - 14, max(H - 172, ROW * len(shown))))
+    if reset:
+        listing.scrollPoint_(A.NSMakePoint(0, 0))
+    listing.setNeedsDisplay_(True)
+    back.setNeedsDisplay_(True)
+
+
+def refresh():
+    global rows, online, message, until
+    try:
+        rows = monitor.scan()
+        online = True
+    except Exception:
+        traceback.print_exc()
+        online = False
+    render()
+    if not online:
+        return
+    alerts = reminders.poll(filtered, prefs, time.time())
+    if alerts and (mini or not win.isVisible()):
+        cards.push(alerts, prefs["notify"], time.monotonic(), prefs["cards"], nnew)
+        if cards.items:
+            present_card()
+            sound()
+            return
+    if alerts and win.isVisible():
+        title, r = alerts[0]
+        message = (
+            title
+            + " · "
+            + (r["title"] if len(alerts) == 1 else str(len(alerts)) + " 条对话")
+        )
+        until = time.monotonic() + (prefs["notify"] or 5)
+        sound()
+        if mini and back.offset is None and prefs["notify"]:
+            reveal(prefs["notify"])
+        if not mini and not settings and not search.stringValue() and tab == 0:
+            render(True)
+        win.orderFrontRegardless()
+        back.setNeedsDisplay_(True)
+
+
+monitor = Monitor()
+rows = []
+shown = []
+mini = False
+online = True
+tab = nnew = nrun = 0
+screen = A.NSScreen.mainScreen().visibleFrame()
+try:
+    width, height = json.loads(size_file.read_text())
+    W = max(334, min(int(width), int(screen.size.width) - 22))
+    H = max(410, min(int(height), int(screen.size.height) - 30))
+except (OSError, ValueError, TypeError):
+    pass
+win = Panel.alloc().initWithContentRect_styleMask_backing_defer_(
+    R(A.NSMaxX(screen) - W - 22, A.NSMaxY(screen) - H - 30, W, H),
+    A.NSWindowStyleMaskBorderless | A.NSWindowStyleMaskNonactivatingPanel,
+    A.NSBackingStoreBuffered,
+    False,
+)
+win.setOpaque_(False)
+win.setBackgroundColor_(A.NSColor.clearColor())
+win.setHasShadow_(True)
+win.setLevel_(A.NSFloatingWindowLevel)
+win.setHidesOnDeactivate_(False)
+win.setCollectionBehavior_(
+    A.NSWindowCollectionBehaviorCanJoinAllSpaces
+    | A.NSWindowCollectionBehaviorFullScreenAuxiliary
+)
+apply_theme()
+popup = Panel.alloc().initWithContentRect_styleMask_backing_defer_(
+    R(0, 0, 348, 106),
+    A.NSWindowStyleMaskBorderless | A.NSWindowStyleMaskNonactivatingPanel,
+    A.NSBackingStoreBuffered,
+    False,
+)
+popup.setOpaque_(False)
+popup.setBackgroundColor_(A.NSColor.clearColor())
+popup.setHasShadow_(True)
+popup.setLevel_(A.NSFloatingWindowLevel + 1)
+popup.setHidesOnDeactivate_(False)
+popup.setCollectionBehavior_(win.collectionBehavior())
+cardscroll = A.NSScrollView.alloc().initWithFrame_(R(0, 0, 352, 110))
+cardscroll.setHasVerticalScroller_(True)
+cardscroll.setScrollerStyle_(A.NSScrollerStyleOverlay)
+cardscroll.setDrawsBackground_(False)
+cardlist = ReplyView.alloc().initWithFrame_(R(0, 0, 352, 110))
+cardscroll.setDocumentView_(cardlist)
+popup.setContentView_(cardscroll)
+back = Back.alloc().initWithFrame_(R(0, 0, W, H))
+win.setContentView_(back)
+search = A.NSSearchField.alloc().initWithFrame_(R(16, 96, W - 32, 26))
+search.setPlaceholderString_("搜索对话、项目或智能体")
+search.setTarget_(back)
+search.setAction_("search:")
+search.setSendsSearchStringImmediately_(True)
+back.addSubview_(search)
+scroll = A.NSScrollView.alloc().initWithFrame_(R(7, 130, W - 14, H - 172))
+scroll.setHasVerticalScroller_(True)
+scroll.setScrollerStyle_(A.NSScrollerStyleOverlay)
+scroll.setDrawsBackground_(False)
+listing = ListView.alloc().initWithFrame_(R(0, 0, W - 14, H - 172))
+scroll.setDocumentView_(listing)
+back.addSubview_(scroll)
+win.setAlphaValue_(prefs["opacity"] / 100)
+prefs["login"] = int(agent.exists())
+refresh()
+timer = A.NSTimer.scheduledTimerWithTimeInterval_target_selector_userInfo_repeats_(
+    3, back, "tick:", None, True
+)
+hoverTimer = A.NSTimer.scheduledTimerWithTimeInterval_target_selector_userInfo_repeats_(
+    0.12, back, "hover:", None, True
+)
+win.orderFrontRegardless()
+hotkey = Hotkey()
+if not hotkey.set(prefs["key"]):
+    prefs["key"] = 0
+    feedback = "快捷键被占用，请换一个"
+print("AgentShelf started, shortcut:", hotkey.key)
+app.run()

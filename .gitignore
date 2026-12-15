@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.DS_Store
+.venv/
+*.sqlite*
+*.json
+*.jsonl
+*.log
+*.spec
+build/
+dist/
+.ruff_cache/
