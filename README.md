@@ -4,6 +4,8 @@
 
 ## 下载
 
+[0.4.0 预览版](https://github.com/P4D0/AgentShelf/releases/tag/v0.4.0-preview.1) 新增 Gemini 和 DeepSeek 独立窗口监听，以及 VS Code 跨分栏复用。下表保留稳定版下载。
+
 | 系统 | 最新稳定版 | 启动方式 |
 | --- | --- | --- |
 | macOS 15 及以上 · Apple 芯片 | [下载 macOS ZIP](https://github.com/P4D0/AgentShelf/releases/latest/download/AgentShelf-macOS-arm64.zip) | 解压后将 AgentShelf.app 拖入「应用程序」，双击启动 |
@@ -39,11 +41,19 @@ macOS 版本尚未经过 Apple 公证，Windows 版本尚未使用发布者证�
 | GitHub Copilot | 在只读窗口查看本地消息 |
 | Claude Code | 在只读窗口查看本地消息 |
 
+### Gemini 与 DeepSeek 桌面端（预览版）
+
+在 **设置 → 对话 → 读取桌面应用窗口** 选择 Gemini、DeepSeek 或两者。此功能默认关闭。macOS 需在「系统设置 → 隐私与安全性 → 辅助功能」中允许 AgentShelf。Windows 使用 UI Automation。将「智能体来源」设为「全部」或对应应用即可查看。
+
+- 仅跟踪所选独立应用已打开的窗口。点击条目会尝试聚焦原窗口。关闭窗口后条目移除，不导入未打开的历史会话。
+- 通过窗口标题、停止生成按钮、回复文本及复制控件推断状态。首次读取不提醒。应用不提供可访问文本、窗口标题变化、切换会话或界面语言不匹配时，可能出现预览缺失、漏报或误报。
+- 目前仅以模拟窗口验证。未验证真实客户端及其全部版本。网页版、浏览器安装的应用及通过其他工具调用的同名模型不在此适配范围内。
+
 ### 在当前 VS Code 窗口打开
 
 1. 在 VS Code 中启用 OpenAI Codex 扩展，确认能正常查看本地会话。
 2. 下载 [AgentShelf Editor](https://github.com/P4D0/AgentShelf/releases/latest/download/agentshelf-editor.vsix)，在扩展视图的「…」菜单中选择「从 VSIX 安装」，选中下载的文件。
-3. 保持工作区打开，点击浮窗中标有「Codex · VS Code」的对话。扩展会在当前编辑器组打开标签页，不新建 VS Code 窗口。
+3. 保持工作区打开，点击浮窗中标有「Codex · VS Code」的对话。预览版配套扩展 0.2.0 会先查找当前窗口所有分栏，优先切回已有标签页。仅在未找到匹配会话时，才在当前分栏新建标签页。更新扩展后请重新加载 VS Code 窗口。
 
 浮窗根据最近一次明确记录的客户端及本地索引选择入口。记录缺失或过期时，按住 **Shift** 点击可切换目标。跳转到 VS Code 时，仅向本机扩展传递会话 ID。收到标签页匹配确认后才标为已读。若扩展未启用，浮窗保留未读状态，不自动启动 Codex 桌面端。
 

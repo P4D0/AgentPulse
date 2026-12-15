@@ -1,3 +1,5 @@
+from sources import NAMES
+
 options = [
     ("show_close", 1, (1, 0), "展开时显示关闭按钮", ("显示", "隐藏")),
     ("close_action", 0, (0, 1), "点击关闭后", ("最小化到托盘", "直接退出")),
@@ -15,7 +17,14 @@ options = [
         "对话字号",
         ("小 12", "标准 14", "大 16", "特大 18"),
     ),
-    ("provider", 0, (0, 1, 2, 3), "智能体来源", ("全部", "Codex", "Copilot", "Claude")),
+    ("provider", 0, tuple(range(len(NAMES))), "智能体来源", NAMES),
+    (
+        "desktop",
+        0,
+        (0, 1, 2, 3),
+        "读取桌面应用窗口 · 实验性",
+        ("关闭", "Gemini", "DeepSeek", "两者"),
+    ),
     ("theme", 0, (1, 0, 2), "外观", ("白天", "黑夜", "跟随系统")),
     ("preview", 1, (1, 0), "回复预览", ("显示一行", "隐藏")),
     ("hide", 1, (0, 1, 3, 5), "贴边后自动隐藏", ("关闭", "1 秒", "3 秒", "5 秒")),
@@ -71,7 +80,7 @@ options.extend(
 )
 pages = [
     ("外观", ("theme", "opacity", "preview", "font")),
-    ("对话", ("scope", "hide", "notify", "provider")),
+    ("对话", ("scope", "hide", "notify", "desktop", "provider")),
     ("提醒", ("cards", "repeat", "timeout", "sound", "quiet")),
     ("通用", ("show_close", "close_action", "login", "key")),
 ]

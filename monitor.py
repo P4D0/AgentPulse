@@ -3,6 +3,8 @@ import re, sqlite3, json, time, os, datetime
 from pathlib import Path
 import sys
 from sources import LocalChats
+from desktop import DesktopChats
+from itertools import chain
 
 home = Path.home()
 base = Path(
@@ -102,6 +104,7 @@ def status(path):
 class Monitor:
     def __init__(self):
         self.extra = LocalChats(home)
+        self.desktop = DesktopChats()
         self.errors = []
         self.history = history()
         self.seen = (
@@ -122,7 +125,7 @@ class Monitor:
                 self.seen["read"][row["id"]] = row["ts"]
         self.save()
 
-    def scan(self):
+    def scan(self, desktop=0):
         self.errors = []
         rows = []
         if db.exists():
@@ -130,7 +133,8 @@ class Monitor:
                 rows = self.codex()
             except (sqlite3.Error, OSError):
                 self.errors.append("Codex")
-        for row in self.extra.scan():
+        for item in chain(self.extra.scan(), self.desktop.poll(desktop)):
+            row = item.copy()
             row["preview"] = snippet(row["preview"])
             if row["status"] == "done" and row["ts"] > self.seen["read"].get(
                 row["id"], self.seen["start"]

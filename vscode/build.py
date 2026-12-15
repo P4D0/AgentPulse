@@ -14,7 +14,7 @@ with ZipFile(out, "w", ZIP_DEFLATED) as z:
         "extension.vsixmanifest",
         """<?xml version="1.0" encoding="utf-8"?>
 <PackageManifest Version="2.0.0" xmlns="http://schemas.microsoft.com/developer/vsx-schema/2011">
-<Metadata><Identity Language="en-US" Id="agentshelf-editor" Version="0.1.0" Publisher="agentshelf"/>
+<Metadata><Identity Language="en-US" Id="agentshelf-editor" Version="0.2.0" Publisher="agentshelf"/>
 <DisplayName>AgentShelf – Codex Editor</DisplayName><Description>Open local Codex tabs.</Description>
 <Properties><Property Id="Microsoft.VisualStudio.Code.Engine" Value="^1.95.0"/></Properties></Metadata>
 <Installation><InstallationTarget Id="Microsoft.VisualStudio.Code"/></Installation>

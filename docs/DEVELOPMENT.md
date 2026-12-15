@@ -15,7 +15,7 @@ bash install-mac.sh
 ```sh
 python3 -m venv .venv
 source .venv/bin/activate
-python3 -m pip install pyinstaller==6.16.0 pyobjc-framework-Cocoa==11.1
+python3 -m pip install pyinstaller==6.16.0 pyobjc-framework-Cocoa==11.1 pyobjc-framework-ApplicationServices==11.1
 bash build-mac.sh
 ```
 
@@ -24,9 +24,10 @@ bash build-mac.sh
 使用包含 Tk 的 Python 发行版。
 
 ```powershell
+py -m pip install uiautomation==2.0.29 psutil==7.1.3
 py windows.py
 py -m pip install pyinstaller==6.16.0
-py -m PyInstaller --onefile --windowed --name AgentShelf windows.py
+py -m PyInstaller --onefile --collect-all uiautomation --windowed --name AgentShelf windows.py
 ```
 
 ## 测试
@@ -34,6 +35,7 @@ py -m PyInstaller --onefile --windowed --name AgentShelf windows.py
 ```sh
 python -m unittest discover -s tests
 python tests/smoke.py
+node tests/editor.js
 ```
 
 第二项需要图形桌面，使用临时目录及合成会话测试 Tk 界面。构建流程见 [GitHub Actions](../.github/workflows/windows.yml)。

@@ -302,13 +302,11 @@ def draw_settings():
                 x,
                 y + 20 + (height - 17) / 2,
                 width,
-                12,
+                10 if key == "provider" else 12,
                 bg if selected else fg,
                 selected,
                 2,
             )
-    if page == 1 and H >= 600:
-        txt("仅置顶没有对话时，切回全部即可添加。", 18, 498, 300, 12, muted)
     bw = 188 if page == 3 else 302
     box(16, H - 77, bw, 34, "354049", 10)
     txt("返回对话", 16, H - 70, bw, 14, fg, True, 2)
@@ -365,6 +363,10 @@ def settings_click(x, y):
         feedback = "保存失败，请检查本机权限"
         return
     preview = updated["sound"] != prefs["sound"]
+    if updated["desktop"] and prefs["desktop"] != updated["desktop"]:
+        import ApplicationServices as AX
+        if not AX.AXIsProcessTrustedWithOptions({AX.kAXTrustedCheckOptionPrompt: True}):
+            feedback = "请在系统设置中允许辅助功能"
     prefs.update(updated)
     if preview and not quiet(prefs["quiet"], time.localtime().tm_hour):
         sound()
@@ -428,6 +430,9 @@ def check_tabs():
 
 def open_chat(row):
     global reader
+    if "window" in row:
+        from desktop import focus
+        return focus(row)
     if row["source"] == "Codex":
         alternate = bool(A.NSEvent.modifierFlags() & A.NSEventModifierFlagShift)
         if in_editor(row, alternate):
@@ -1022,7 +1027,7 @@ def render(reset=False):
 def refresh():
     global rows, online, message, until
     try:
-        rows = monitor.scan()
+        rows = monitor.scan(prefs["desktop"])
         online = True
     except Exception:
         traceback.print_exc()

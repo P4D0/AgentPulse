@@ -5,8 +5,8 @@ data="$HOME/Library/Application Support/AgentShelf"
 app="$HOME/Applications/AgentShelf.app"
 mkdir -p "$data" "$app/Contents/MacOS"
 python3 -m venv "$data/env"
-"$data/env/bin/python" -m pip install "pyobjc-framework-Cocoa>=11,<14"
-cp float.py features.py monitor.py settings.py sources.py routing.py "$data/"
+"$data/env/bin/python" -m pip install "pyobjc-framework-Cocoa>=11,<14" "pyobjc-framework-ApplicationServices>=11,<14"
+cp float.py features.py monitor.py settings.py sources.py routing.py desktop.py "$data/"
 cat > "$app/Contents/Info.plist" <<'END'
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>

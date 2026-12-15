@@ -7,6 +7,36 @@ const dir = path.join(process.platform === 'win32' ? process.env.LOCALAPPDATA :
   path.join(os.homedir(),'Library','Application Support'), 'AgentShelf', 'editor');
 const viewType = 'chatgpt.conversationEditor';
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
+async function openThread(api, thread) {
+  const groups = api.window.tabGroups;
+  const target = api.Uri.from({scheme:'openai-codex', authority:'route', path:'/local/'+thread});
+  const matches = tab => tab?.input?.viewType === viewType &&
+    tab.input.uri?.scheme === target.scheme && tab.input.uri.authority === target.authority &&
+    tab.input.uri.path === target.path;
+  if (matches(groups.activeTabGroup.activeTab)) return;
+  // Prefer the current split, then search the other groups in this window.
+  for (const group of new Set([groups.activeTabGroup, ...groups.all])) {
+    const existing = group.tabs.find(matches);
+    if (!existing) continue;
+    await api.commands.executeCommand('vscode.openWith', existing.input.uri, viewType, {
+      viewColumn: group.viewColumn, preserveFocus: false
+    });
+    return confirmActive();
+  }
+  await api.commands.executeCommand('vscode.openWith', target, viewType, {
+    viewColumn: api.ViewColumn.Active, preserveFocus: false, preview: false
+  });
+  return confirmActive();
+
+  async function confirmActive() {
+    for (let i = 0; i < 40; i++) {
+      if (matches(groups.activeTabGroup.activeTab)) return;
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    throw new Error('Conversation tab did not gain focus');
+  }
+}
+exports.openThread = openThread;
 exports.activate = context => {
   fs.mkdirSync(dir, {recursive:true, mode:0o700});
   const token = require('crypto').randomUUID();
@@ -23,17 +53,8 @@ exports.activate = context => {
       const ext = vscode.extensions.getExtension('openai.chatgpt');
       if (!ext) throw new Error('Codex extension unavailable');
       await ext.activate();
-      const uri = vscode.Uri.from({scheme:'openai-codex', authority:'route', path:'/local/'+thread});
-      await vscode.commands.executeCommand('vscode.openWith',uri,viewType,{
-        viewColumn:vscode.ViewColumn.Active, preserveFocus:false, preview:false
-      });
-      for(let i=0;i<40;i++){
-        const tab=vscode.window.tabGroups.activeTabGroup.activeTab;
-        if(tab?.input?.viewType===viewType && tab.input.uri.toString()===uri.toString()){
-          result='opened';break;
-        }
-        await new Promise(resolve=>setTimeout(resolve,100));
-      }
+      await openThread(vscode, thread);
+      result = 'opened';
     } catch(err) {
       vscode.window.showErrorMessage('AgentShelf 无法打开对话，请检查 Codex 扩展是否已启用。');
     } finally {

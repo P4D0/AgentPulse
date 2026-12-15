@@ -5,7 +5,7 @@ from datetime import datetime
 import time
 import json
 
-NAMES = ("全部", "Codex", "Copilot", "Claude")
+NAMES = ("全部", "Codex", "Copilot", "Claude", "Gemini", "DeepSeek")
 
 
 def dialogs(path, provider):

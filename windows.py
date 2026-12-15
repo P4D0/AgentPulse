@@ -397,7 +397,7 @@ class Shelf:
         )
 
     def refresh(self):
-        self.rows = self.monitor.scan()
+        self.rows = self.monitor.scan(self.p["desktop"])
         alerts = self.alerts.poll(self.filtered(), self.p, time.time())
         if alerts and (self.hidden or self.mini):
             self.cards.push(
@@ -441,7 +441,7 @@ class Shelf:
             y + h / 2,
             text=label,
             fill=self.bg if selected else self.fg,
-            font=("Microsoft YaHei UI", -13, "bold"),
+            font=("Microsoft YaHei UI", -10 if w < 65 else -13, "bold"),
         )
         self.hits.append((x, y, x + w, y + h, action))
 
@@ -715,7 +715,11 @@ class Shelf:
         self.reset()
 
     def open(self, r):
-        if r["source"] == "Codex" and sys.platform == "win32":
+        if "window" in r:
+            from desktop import focus
+            if not focus(r):
+                return False
+        elif r["source"] == "Codex" and sys.platform == "win32":
             alternate = bool(C.windll.user32.GetKeyState(0x10) & 0x8000)
             if in_editor(r, alternate):
                 try:
