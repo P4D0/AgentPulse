@@ -23,10 +23,21 @@ row = dict(
     status="new",
     preview="Complete",
 )
-app.rows = [row]
+app.rows = [row, dict(row, id="read", status="done"), dict(row, id="run", status="run")]
 for f in (12, 14, 16, 18):
     app.setopt("font", f)
-    root.update()
+    for preview in (0, 1):
+        app.setopt("preview", preview)
+        root.update()
+        dots = [i for i in app.canvas.find_all() if app.canvas.type(i) == "oval"]
+        assert len(dots) == 1
+        x, y, right, bottom = app.canvas.coords(dots[0])
+        assert x > app.w - 80 and right < app.w - 30
+        if preview:
+            assert y > 159
+app.mark([row])
+assert not any(app.canvas.type(i) == "oval" for i in app.canvas.find_all())
+row["status"] = "new"
 for i in range(4):
     app.settings(i)
     root.update()

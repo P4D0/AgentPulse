@@ -14,7 +14,7 @@ from tkinter import messagebox
 from pathlib import Path
 from monitor import Monitor, base, data_override
 from sources import NAMES, transcript
-from settings import options, pages, definitions
+from settings import options, pages, definitions, PROJECT_LABEL, open_project
 from features import ReplyCards, Reminders, scoped, quiet
 
 
@@ -391,6 +391,10 @@ class Pulse:
         self.position()
         self.draw()
 
+    def show_project(self):
+        if not open_project():
+            messagebox.showwarning("AgentPulse", "无法打开浏览器，请检查默认设置。")
+
     def settings(self, page):
         self.page = page
         self.draw()
@@ -554,11 +558,12 @@ class Pulse:
                     lambda j=j: self.settings(j),
                     self.page == j,
                 )
+            available = h - 163 - (42 if self.page == 3 else 0)
             for i, k in enumerate(pages[self.page][1]):
                 _, _, vals, label, caps = definitions[k]
                 if k == "key":
                     caps = ("关闭", "Ctrl Alt C", "Ctrl Alt F", "Ctrl Alt 空格")
-                y = 106 + i * min(100, (h - 163) // len(pages[self.page][1]))
+                y = 106 + i * min(100, available // len(pages[self.page][1]))
                 text(16, y, label, 14, None, True)
                 step = (w - 26) / len(vals)
                 for j, v in enumerate(vals):
@@ -574,6 +579,7 @@ class Pulse:
             width = w - 148 if self.page == 3 else w - 30
             self.btn(15, h - 49, width, 34, "返回对话", lambda: self.settings(None))
             if self.page == 3:
+                self.btn(15, h - 91, w - 30, 34, PROJECT_LABEL, self.show_project)
                 self.btn(w - 125, h - 49, 110, 34, "退出应用", self.root.destroy)
             return
 
@@ -615,32 +621,58 @@ class Pulse:
         self.max_offset = max(0, len(self.visible) - count)
         self.offset = min(self.offset, self.max_offset)
 
-        def clip(s, n, width):
-            import unicodedata
+        from tkinter.font import Font
 
-            used = 0
-            for i, ch in enumerate(s):
-                used += n * (
-                    1 if unicodedata.east_asian_width(ch) in ("W", "F") else 0.65
-                )
-                if used > width - n:
-                    return s[:i] + "…"
-            return s
+        title_font = Font(
+            root=self.root, family="Microsoft YaHei UI", size=-font, weight="bold"
+        )
+        preview_font = Font(root=self.root, family="Microsoft YaHei UI", size=1 - font)
+        meta_font = Font(root=self.root, family="Microsoft YaHei UI", size=2 - font)
 
+        def clip(s, face, width):
+            if face.measure(s) <= width:
+                return s
+            lo, hi = 0, len(s)
+            while lo < hi:
+                mid = (lo + hi + 1) // 2
+                if face.measure(s[:mid] + "…") <= width:
+                    lo = mid
+                else:
+                    hi = mid - 1
+            return s[:lo] + "…"
+
+        left, pin_x, right = 24, w - 43, w - 36
         for i, r in enumerate(self.visible[self.offset : self.offset + count]):
             y = 129 + i * row_h
             k = r["status"]
             col = self.accent if k == "new" else self.blue if k == "run" else self.dim
-            c.create_oval(16, y + 12, 23, y + 19, fill=col, width=0)
-            text(31, y + 16, clip(r["title"], font, w - 88), font, None, True)
+            unread = k == "new"
+            compact_dot = unread and not self.p["preview"]
+            title_end = pin_x - (40 if compact_dot else 23)
+            text(
+                left,
+                y + 16,
+                clip(r["title"], title_font, title_end - left),
+                font,
+                None,
+                True,
+            )
+            preview_y = y + font + 23
             if self.p["preview"]:
                 text(
-                    31,
-                    y + font + 23,
-                    clip(r["preview"] or "暂无回复", font - 1, w - 47),
+                    left,
+                    preview_y,
+                    clip(
+                        r["preview"] or "暂无回复",
+                        preview_font,
+                        (pin_x - 15 if unread else right) - left,
+                    ),
                     font - 1,
                     self.dim,
                 )
+            if unread:
+                x, cy = (pin_x - 26, y + 16) if compact_dot else (pin_x, preview_y)
+                c.create_oval(x - 4, cy - 4, x + 4, cy + 4, fill="#FA5151", width=0)
             status = {
                 "run": "回复中",
                 "new": "新回复",
@@ -654,26 +686,20 @@ class Pulse:
                 and time.time() - r["ts"] >= 60 * self.p["timeout"]
             ):
                 status = "已超时"
+            stamp = time.strftime("%m/%d %H:%M", time.localtime(r["ts"]))
+            time_x = right - meta_font.measure(stamp)
+            meta = "  ·  ".join(filter(None, (status, source_label(r), r["project"])))
             text(
-                31,
+                left,
                 y + row_h - 15,
-                clip(
-                    status
-                    + "   ·   "
-                    + source_label(r)
-                    + "   ·   "
-                    + time.strftime("%m/%d %H:%M", time.localtime(r["ts"]))
-                    + "   "
-                    + r["project"],
-                    font - 2,
-                    w - 50,
-                ),
+                clip(meta, meta_font, time_x - left - 10),
                 font - 2,
                 col,
             )
-            c.create_line(16, y + row_h - 1, w - 16, y + row_h - 1, fill=self.card)
+            text(time_x, y + row_h - 15, stamp, font - 2, self.dim)
+            c.create_line(left, y + row_h - 1, right, y + row_h - 1, fill=self.card)
             self.btn(
-                w - 45,
+                pin_x - 16,
                 y + 2,
                 32,
                 28,

@@ -1,4 +1,25 @@
+import os
+import sys
+
 from sources import NAMES
+
+PROJECT_URL = "https://github.com/P4D0/AgentPulse"
+PROJECT_LABEL = "GitHub  ·  P4D0/AgentPulse  ↗"
+
+
+def open_project():
+    try:
+        if sys.platform == "darwin":
+            import AppKit as A
+
+            return A.NSWorkspace.sharedWorkspace().openURL_(
+                A.NSURL.URLWithString_(PROJECT_URL)
+            )
+        os.startfile(PROJECT_URL)
+        return True
+    except OSError:
+        return False
+
 
 options = [
     (

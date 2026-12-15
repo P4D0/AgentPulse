@@ -227,7 +227,7 @@ def flip_pin(i):
     render(True)
 
 
-from settings import options, definitions, pages
+from settings import options, definitions, pages, PROJECT_LABEL, open_project
 
 page = 0
 feedback = ""
@@ -268,11 +268,13 @@ def show_settings(value):
     win.makeFirstResponder_(None)
     scroll.setHidden_(value)
     search.setHidden_(value)
+    win.invalidateCursorRectsForView_(back)
     back.setNeedsDisplay_(True)
 
 
 def settings_row(i):
-    step = min(103, (H - 172) // len(pages[page][1]))
+    available = H - 172 - (38 if page == 3 else 0)
+    step = min(103, available // len(pages[page][1]))
     return 94 + i * step, step
 
 
@@ -307,6 +309,9 @@ def draw_settings():
                 selected,
                 2,
             )
+    if page == 3:
+        box(16, H - 115, 302, 30, "242E35", 9)
+        txt(PROJECT_LABEL, 16, H - 109, 302, 13, mint, True, 2)
     bw = 188 if page == 3 else 302
     box(16, H - 77, bw, 34, "354049", 10)
     txt("返回对话", 16, H - 70, bw, 14, fg, True, 2)
@@ -329,7 +334,13 @@ def settings_click(x, y):
     feedback = ""
     if 15 <= x < 319 and 51 <= y <= 84:
         page = int((x - 15) // 76)
+        win.invalidateCursorRectsForView_(back)
         back.setNeedsDisplay_(True)
+        return
+    if page == 3 and 16 <= x <= 318 and H - 115 <= y <= H - 85:
+        if not open_project():
+            feedback = "无法打开浏览器，请检查默认设置"
+            back.setNeedsDisplay_(True)
         return
     if page == 3 and 211 <= x <= 318 and H - 77 <= y <= H - 43:
         return app.terminate_(None)
@@ -602,6 +613,10 @@ class ReplyView(A.NSView):
         self.addCursorRect_cursor_(self.visibleRect(), A.NSCursor.pointingHandCursor())
 
 
+LIST_LEFT = 17
+PIN_INSET = 50  # List coordinates start seven points inside the window.
+
+
 class ListView(A.NSView):
     def isFlipped(self):
         return True
@@ -619,10 +634,14 @@ class ListView(A.NSView):
             label, c = ("已超时", "D4AC80") if late(row) else labels[k]
             if k in ("new", "run"):
                 box(2, y + 1, W - 18, ROW - 3, "203A36" if k == "new" else "223241", 10)
-            box(13, y + 16, 7, 7, c, 4)
+            pin_x = W - PIN_INSET
+            right = pin_x + 7
+            unread = k == "new"
+            compact_dot = unread and not prefs["preview"]
             font = prefs["font"]
             delta = font - 14
-            txt(row["title"], 29, y + 8, W - 90, font, fg, True)
+            title_end = pin_x - (40 if compact_dot else 21)
+            txt(row["title"], LIST_LEFT, y + 8, title_end - LIST_LEFT, font, fg, True)
             msg = row["preview"] or {
                 "run": "正在等待模型回复…",
                 "stop": "对话已中断，暂无回复",
@@ -631,34 +650,49 @@ class ListView(A.NSView):
             if prefs["preview"]:
                 txt(
                     msg,
-                    29,
+                    LIST_LEFT,
                     y + 30 + delta,
-                    W - 59,
+                    (pin_x - 15 if unread else right) - LIST_LEFT,
                     font - 1,
                     "C4D0D6" if row["preview"] else muted,
                     height=18 + delta,
                 )
-            pin_icon(W - 39, y + 19, row["id"] in pins)
+            if unread:
+                dot_x = pin_x - 26 if compact_dot else pin_x
+                dot_y = y + 19 if compact_dot else y + 38 + delta * 1.5
+                box(dot_x - 4, dot_y - 4, 8, 8, "FA5151", 4)
+            pin_icon(pin_x, y + 19, row["id"] in pins)
             meta = y + ROW - 25 - delta
-            txt(label, 29, meta, 62, 11 + delta, c, True)
+            source_x = LIST_LEFT + 52 + 3 * delta
+            time_x = right - (72 + 6 * delta)
+            txt(label, LIST_LEFT, meta, source_x - LIST_LEFT, 11 + delta, c, True)
             txt(
                 source_label(row) + " · " + row["project"],
-                91,
+                source_x,
                 meta,
-                W - 213,
+                time_x - source_x - 6,
                 11 + delta,
                 muted,
             )
-            txt(age(row["ts"]), W - 120, meta, 91, 11 + delta, muted, False, 1)
+            txt(
+                age(row["ts"]),
+                time_x,
+                meta,
+                right - time_x,
+                11 + delta,
+                muted,
+                False,
+                1,
+            )
             if k not in ("new", "run"):
-                box(29, y + ROW - 1, W - 57, 1, "293239")
+                box(LIST_LEFT, y + ROW - 1, right - LIST_LEFT, 1, "293239")
 
     def mouseDown_(self, e):
         x, y = self.convertPoint_fromView_(e.locationInWindow(), None)
         i = int(y // ROW)
         if 0 <= i < len(shown):
             row = shown[i]
-            if W - 56 <= x <= W - 22 and y % ROW < 35:
+            if abs(x - (W - PIN_INSET)) <= 17 and y % ROW < 31:
                 return flip_pin(row["id"])
             opened = open_chat(row)
             if opened is None:
@@ -679,6 +713,10 @@ class Back(A.NSView):
     def resetCursorRects(self):
         if mini:
             return
+        if settings and page == 3:
+            self.addCursorRect_cursor_(
+                R((W - 302) / 2, H - 115, 302, 30), A.NSCursor.pointingHandCursor()
+            )
         self.addCursorRect_cursor_(R(0, 0, 7, H), A.NSCursor.resizeLeftRightCursor())
         self.addCursorRect_cursor_(
             R(W - 7, 0, 7, H - GRIP), A.NSCursor.resizeLeftRightCursor()
@@ -780,7 +818,6 @@ class Back(A.NSView):
                 box(x, 54, step - 5, 31, "354049", 9)
             txt(f"{label}  {count}", x, 60, step - 5, 13, c, tab == j, 2)
         box(15, H - 39, W - 30, 1, "354049")
-        box(19, H - 21, 6, 6, mint if online else "FF967F", 3)
         txt(
             (
                 "免打扰中"
@@ -789,11 +826,11 @@ class Back(A.NSView):
             )
             if online
             else "同步失败，正在重试",
-            32,
+            24,
             H - 27,
             157,
             12,
-            muted,
+            muted if online else "FF967F",
         )
         txt("全部标为已读", W - 146, H - 27, 109, 12, mint if nnew else muted, False, 1)
 

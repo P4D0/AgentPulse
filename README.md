@@ -4,7 +4,7 @@
 
 <strong>English</strong> ｜ <a href="https://github.com/P4D0/AgentPulse/blob/main/README_zh.md">简体中文</a>
 
-<a href="https://github.com/P4D0/AgentPulse/releases/tag/v0.4.0-preview.2"><img src="https://img.shields.io/github/v/release/P4D0/AgentPulse?include_prereleases&label=Release&amp;color=087f70" alt="Latest release"></a>
+<a href="https://github.com/P4D0/AgentPulse/releases/tag/v0.4.0-preview.3"><img src="https://img.shields.io/github/v/release/P4D0/AgentPulse?include_prereleases&label=Release&amp;color=087f70" alt="Latest release"></a>
 <a href="https://github.com/P4D0/AgentPulse/releases"><img src="https://img.shields.io/badge/macOS-15%2B-24292f" alt="macOS 15+"></a>
 <a href="https://github.com/P4D0/AgentPulse/releases"><img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078d4" alt="Windows 10 / 11"></a>
 
@@ -12,7 +12,7 @@
 
 AgentPulse is a floating inbox for macOS and Windows. See which Codex, Claude Code, and GitHub Copilot conversations are still running, which just finished, and which replies you haven’t read.
 
-[Download for macOS](https://github.com/P4D0/AgentPulse/releases/download/v0.4.0-preview.2/AgentPulse-macOS-arm64.zip) · [Download for Windows](https://github.com/P4D0/AgentPulse/releases/download/v0.4.0-preview.2/AgentPulse.exe) · [All releases](https://github.com/P4D0/AgentPulse/releases)
+[Download for macOS](https://github.com/P4D0/AgentPulse/releases/download/v0.4.0-preview.3/AgentPulse-macOS-arm64.zip) · [Download for Windows](https://github.com/P4D0/AgentPulse/releases/download/v0.4.0-preview.3/AgentPulse.exe) · [All releases](https://github.com/P4D0/AgentPulse/releases)
 
 </div>
 
@@ -35,9 +35,11 @@ You ask Codex to fix a chart, Claude Code to draft release notes, and Copilot to
 </tr>
 </table>
 
-**AgentPulse v0.4.0 Preview 2** · [Previous stable release (v0.3.0)](https://github.com/P4D0/AgentPulse/releases/tag/v0.3.0)
+**AgentPulse v0.4.0 Preview 3** · [Previous stable release (v0.3.0)](https://github.com/P4D0/AgentPulse/releases/tag/v0.3.0)
 
 Upgrading from AgentShelf? Quit the previous app first. AgentPulse imports your preferences, pins, window size, and read state on first launch. Install the new AgentPulse VSIX and reload VS Code. Read-only previews for other agents use temporary local requests containing the available text.
+
+Unread replies have a red dot at the end of the preview line. Open **设置 → 通用 → GitHub** to visit the project page.
 
 ## Get started
 
@@ -45,8 +47,8 @@ Upgrading from AgentShelf? Quit the previous app first. AgentPulse imports your 
 
    | Platform | Preview download | Launch |
    | --- | --- | --- |
-   | macOS 15+ · Apple silicon | [Download ZIP](https://github.com/P4D0/AgentPulse/releases/download/v0.4.0-preview.2/AgentPulse-macOS-arm64.zip) | Unzip, move AgentPulse.app to Applications, and open it |
-   | Windows 10 / 11 · x64 | [Download EXE](https://github.com/P4D0/AgentPulse/releases/download/v0.4.0-preview.2/AgentPulse.exe) | Double-click AgentPulse.exe |
+   | macOS 15+ · Apple silicon | [Download ZIP](https://github.com/P4D0/AgentPulse/releases/download/v0.4.0-preview.3/AgentPulse-macOS-arm64.zip) | Unzip, move AgentPulse.app to Applications, and open it |
+   | Windows 10 / 11 · x64 | [Download EXE](https://github.com/P4D0/AgentPulse/releases/download/v0.4.0-preview.3/AgentPulse.exe) | Double-click AgentPulse.exe |
 
 2. **Start a conversation in your usual app.** AgentPulse checks local records every three seconds. Earlier replies won’t trigger alerts on first launch. Use 回复中 (In progress) to see what’s running and 新回复 (New replies) to catch up.
 3. **Collapse the panel and get back to work.** Press `⌥⌘C` on macOS or `Ctrl+Alt+C` on Windows to toggle the panel. To keep cards visible, choose 设置 → 对话 → 新回复滑出时长 → 永久 (Settings → Conversations → Reply duration → Always).
@@ -61,13 +63,13 @@ The current interface is in Chinese. Quit the previous version before updating. 
 | Codex desktop | Opens the original thread in the Codex desktop app |
 | Claude Code or GitHub Copilot | Opens a read-only local transcript in AgentPulse |
 
-**Only use Codex in VS Code?** AgentPulse can track conversations whenever the extension writes supported local records, even with the Codex desktop app closed. To jump back into the editor, download the [AgentPulse Editor extension](https://github.com/P4D0/AgentPulse/releases/download/v0.4.0-preview.2/agentpulse-editor.vsix). In VS Code 1.95+, choose **Extensions → … → Install from VSIX**, reload the window, and keep the Codex extension enabled.
+**Only use Codex in VS Code?** AgentPulse can track conversations whenever the extension writes supported local records, even with the Codex desktop app closed. To jump back into the editor, download the [AgentPulse Editor extension](https://github.com/P4D0/AgentPulse/releases/download/v0.4.0-preview.3/agentpulse-editor.vsix). In VS Code 1.95+, choose **Extensions → … → Install from VSIX**, reload the window, and keep the Codex extension enabled.
 
 AgentPulse uses the most recently recorded Codex client. **Shift-click** to switch destinations for one click. The reply stays unread until the editor confirms that the matching thread opened.
 
 ### Preview features
 
-- The [v0.4.0 preview](https://github.com/P4D0/AgentPulse/releases/tag/v0.4.0-preview.2) includes an extension that searches all editor groups in the current window. It reuses an existing Codex tab or opens one in the active group.
+- The [v0.4.0 preview](https://github.com/P4D0/AgentPulse/releases/tag/v0.4.0-preview.3) includes an extension that searches all editor groups in the current window. It reuses an existing Codex tab or opens one in the active group.
 - The preview adds optional **Gemini and DeepSeek** monitoring under 设置 → 对话 → 读取桌面应用窗口 (Settings → Conversations → Read desktop windows). Only open windows in standalone apps are tracked. Clicking attempts to focus the original window. macOS requires Accessibility permission. Windows uses UI Automation. Testing has used simulated windows only. Changes to titles or controls can cause missed alerts, false positives, or missing previews.
 - Under **设置 → 对话 → 打开偏好** (Open preference), choose whether to follow the conversation’s origin, always use VS Code, or prefer local apps. Non-Codex conversations open as read-only previews in VS Code.
 
