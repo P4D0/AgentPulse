@@ -44,6 +44,21 @@ for i in range(4):
 app.settings(None)
 app.minimize()
 root.update()
+for side in "lrtb":
+    app.side, app.tucked = side, True
+    app.position()
+    app.draw()
+    assert len(app.canvas.find_withtag("unread")) == 1
+    if app.tray:
+        assert app.tray.unread_icon and app.tray.unread == 1
+    app.mark([row])
+    assert not app.canvas.find_withtag("unread")
+    if app.tray:
+        assert app.tray.unread == 0
+    row["status"] = "new"
+app.tucked = False
+app.position()
+app.draw()
 app.cards.push([("new", dict(row, id=str(i))) for i in range(3)], 5, time.time())
 app.show_card()
 root.update()

@@ -488,8 +488,16 @@ class Pulse:
                 font=("Microsoft YaHei UI", -n, "bold" if bold else "normal"),
             )
 
+        if self.tray:
+            self.tray.set_unread(new)
         if self.tucked:
             c.configure(bg=self.accent if new else self.blue if run else self.dim)
+            if new:
+                x, y = (5, 8) if self.side in ("l", "r") else (8, 5)
+                c.create_oval(x - 5, y - 5, x + 5, y + 5, fill=self.bg, width=0)
+                c.create_oval(
+                    x - 3, y - 3, x + 3, y + 3, fill="#FA5151", width=0, tags="unread"
+                )
             return
         c.create_line(
             28,

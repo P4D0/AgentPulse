@@ -748,6 +748,11 @@ class Back(A.NSView):
                 mint if nnew else "D4AC80" if overdue else blue if nrun else muted,
                 2,
             )
+            if nnew:
+                # Leave a gap between the badge and the status stripe on either axis.
+                x, y = (5, 8) if h > w else (8, 5)
+                box(x - 5, y - 5, 10, 10, bg, 5)
+                box(x - 3.5, y - 3.5, 7, 7, "FA5151", 3.5)
             return
         box(0, 0, w, h, "404D55", 17)
         box(1, 1, w - 2, h - 2, bg, 16)
@@ -1047,6 +1052,7 @@ def render(reset=False):
     )
     overdue = any(late(r) for r in filtered)
     nnew = sum(r["status"] == "new" for r in filtered)
+    update_menu_badge(nnew)
     nrun = sum(r["status"] == "run" for r in filtered)
     q = search.stringValue().strip().casefold()
     shown = [
@@ -1131,18 +1137,30 @@ class MenuActions(A.NSObject):
         app.terminate_(None)
 
 
+status_item = None
+menu_unread = None
+
+
+def update_menu_badge(count):
+    global menu_unread
+    if status_item is None or menu_unread == count:
+        return
+    button = status_item.button()
+    symbol = "bubble.left.and.bubble.right" + (".fill" if count else "")
+    tip = f"AgentPulse · {count} 条未读" if count else "AgentPulse"
+    icon = A.NSImage.imageWithSystemSymbolName_accessibilityDescription_(symbol, tip)
+    if icon:
+        button.setImage_(icon)
+        button.setImagePosition_(A.NSImageLeft)
+    button.setTitle_(("" if icon else "AP") + (" •" if count else ""))
+    button.setToolTip_(tip)
+    menu_unread = count
+
+
 def install_menu():
     item = A.NSStatusBar.systemStatusBar().statusItemWithLength_(
         A.NSVariableStatusItemLength
     )
-    icon = A.NSImage.imageWithSystemSymbolName_accessibilityDescription_(
-        "bubble.left.and.bubble.right", "AgentPulse"
-    )
-    if icon:
-        item.button().setImage_(icon)
-    else:
-        item.button().setTitle_("AP")
-    item.button().setToolTip_("AgentPulse")
     menu = A.NSMenu.alloc().initWithTitle_("AgentPulse")
     for label, selector in [
         ("展开 AgentPulse", "showPanel:"),
@@ -1240,6 +1258,7 @@ hoverTimer = A.NSTimer.scheduledTimerWithTimeInterval_target_selector_userInfo_r
 )
 menu_actions = MenuActions.new()
 status_item = install_menu()
+update_menu_badge(nnew)
 win.orderFrontRegardless()
 hotkey = Hotkey()
 if not hotkey.set(prefs["key"]):

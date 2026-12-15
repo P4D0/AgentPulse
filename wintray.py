@@ -33,7 +33,9 @@ class Tray:
         self.shell = c.windll.shell32
         self.window = w.HWND(root.winfo_id())
         self.user.LoadIconW.restype = w.HICON
-        icon = self.user.LoadIconW(None, 32512)
+        icon = self.normal_icon = self.user.LoadIconW(None, 32512)
+        self.unread_icon = self.make_unread_icon()
+        self.unread = 0
         self.data = NotifyIcon(
             c.sizeof(NotifyIcon), self.window, 1, 7, 0x8045, icon, "AgentPulse"
         )
@@ -60,6 +62,29 @@ class Tray:
         if self.bound:
             self.add()
 
+    def make_unread_icon(self):
+        # 16x16 BGRA icon with transparent corners and a white outline.
+        pixels = (c.c_uint32 * 256)()
+        mask = (c.c_ubyte * 32)()
+        for i in range(256):
+            distance = (i % 16 - 7.5) ** 2 + (i // 16 - 7.5) ** 2
+            if distance <= 36:
+                pixels[i] = 0xFFFA5151 if distance <= 25 else 0xFFFFFFFF
+            else:
+                mask[i // 8] |= 128 >> (i % 8)
+        self.user.CreateIcon.restype = w.HICON
+        return self.user.CreateIcon(None, 16, 16, 1, 32, mask, pixels)
+
+    def set_unread(self, count):
+        if count == self.unread:
+            return
+        self.data.icon = (
+            self.unread_icon if count and self.unread_icon else self.normal_icon
+        )
+        self.data.tip = f"AgentPulse · {count} 条未读" if count else "AgentPulse"
+        if not self.active or self.shell.Shell_NotifyIconW(1, c.byref(self.data)):
+            self.unread = count
+
     def add(self):
         self.active = bool(self.shell.Shell_NotifyIconW(0, c.byref(self.data)))
 
@@ -67,6 +92,9 @@ class Tray:
         if self.active:
             self.shell.Shell_NotifyIconW(2, c.byref(self.data))
             self.active = False
+        if self.unread_icon:
+            self.user.DestroyIcon(w.HICON(self.unread_icon))
+            self.unread_icon = None
         if self.bound:
             self.cc.RemoveWindowSubclass(self.window, self.callback, 42)
             self.bound = False

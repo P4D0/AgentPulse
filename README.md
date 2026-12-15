@@ -39,7 +39,7 @@ You ask Codex to fix a chart, Claude Code to draft release notes, and Copilot to
 
 Upgrading from AgentShelf? Quit the previous app first. AgentPulse imports your preferences, pins, window size, and read state on first launch. Install the new AgentPulse VSIX and reload VS Code. Read-only previews for other agents use temporary local requests containing the available text.
 
-Unread replies have a red dot at the end of the preview line. Open **设置 → 通用 → GitHub** to visit the project page.
+Unread replies have a red dot at the end of the preview line. When the panel is tucked away, a small red dot stays on the screen edge until you clear all unread replies. The menu bar or tray icon also changes. Open **设置 → 通用 → GitHub** to visit the project page.
 
 ## Get started
 
