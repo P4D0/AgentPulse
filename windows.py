@@ -93,6 +93,7 @@ class Pulse:
         self.root = root
         self.monitor = Monitor()
         self.tasks = Todos(base / "todos.sqlite3")
+        root.bind("<Destroy>", self.close_database, add="+")
         self.todo_rows = self.tasks.rows()
         self.history_mode = False
         self.todo_cards = []
@@ -172,6 +173,10 @@ class Pulse:
         self.shortcut(self.p["key"])
         self.refresh()
         self.poll()
+
+    def close_database(self, event):
+        if event.widget is self.root:
+            self.tasks.db.close()
 
     def position(self):
         w, h = self.w, self.h

@@ -118,5 +118,11 @@ if sys.platform == "win32":
 app.setopt("show_close", 1)
 app.setopt("close_action", 1)
 app.close_panel()
+try:
+    app.tasks.rows()
+except windows.sqlite3.ProgrammingError:
+    pass
+else:
+    raise AssertionError("Task database remained open after closing the window")
 tmp.cleanup()
 print("Windows UI smoke passed")
