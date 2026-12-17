@@ -4,7 +4,7 @@
 
 <a href="https://github.com/P4D0/AgentPulse#readme">English</a> ｜ <strong>简体中文</strong>
 
-<a href="https://github.com/P4D0/AgentPulse/releases/tag/v0.4.0-preview.3"><img src="https://img.shields.io/github/v/release/P4D0/AgentPulse?include_prereleases&label=Release&amp;color=087f70" alt="Latest release"></a>
+<a href="https://github.com/P4D0/AgentPulse/releases/tag/v0.4.0"><img src="https://img.shields.io/github/v/release/P4D0/AgentPulse?label=Release&amp;color=087f70" alt="Latest release"></a>
 <a href="https://github.com/P4D0/AgentPulse/releases"><img src="https://img.shields.io/badge/macOS-15%2B-24292f" alt="macOS 15+"></a>
 <a href="https://github.com/P4D0/AgentPulse/releases"><img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078d4" alt="Windows 10 / 11"></a>
 
@@ -12,7 +12,7 @@
 
 AgentPulse 是 macOS 和 Windows 上的桌面浮窗。它把 Codex、Claude Code 和 GitHub Copilot 的本地对话放进同一个收件箱，显示谁还在回复、谁刚刚回完，以及哪些回复你还没看。
 
-[下载 macOS 版](https://github.com/P4D0/AgentPulse/releases/download/v0.4.0-preview.3/AgentPulse-macOS-arm64.zip) · [下载 Windows 版](https://github.com/P4D0/AgentPulse/releases/download/v0.4.0-preview.3/AgentPulse.exe) · [查看所有版本](https://github.com/P4D0/AgentPulse/releases)
+[下载 macOS 版](https://github.com/P4D0/AgentPulse/releases/latest/download/AgentPulse-macOS-arm64.zip) · [下载 Windows 版](https://github.com/P4D0/AgentPulse/releases/latest/download/AgentPulse.exe) · [查看所有版本](https://github.com/P4D0/AgentPulse/releases)
 
 </div>
 
@@ -35,20 +35,30 @@ AgentPulse 是 macOS 和 Windows 上的桌面浮窗。它把 Codex、Claude Code
 </tr>
 </table>
 
-**AgentPulse v0.4.0 预览版 3** · [旧版稳定包（v0.3.0）](https://github.com/P4D0/AgentPulse/releases/tag/v0.3.0)
+**AgentPulse v0.4.0** · [旧版稳定包（v0.3.0）](https://github.com/P4D0/AgentPulse/releases/tag/v0.3.0)
 
 从 AgentShelf 升级时，请先退出旧版。首次启动会导入设置、置顶、窗口尺寸和已读状态。安装新版 AgentPulse VSIX 后请重新加载 VS Code。其他智能体的只读预览会通过本机临时请求传递可用文本。
 
 未读对话在预览行右侧显示红点，已读后消失。贴边隐藏时，窄条上的小红点会一直保留到全部已读。菜单栏或系统托盘图标也会提示未读。可从「设置 → 通用 → GitHub」打开项目主页。
 
+## 让浮窗提醒你接下来要做的事
+
+打开 **待办 → 新建待办**，填写标题和可选详情，指定本地日期与时间。也可以直接选择「10 分钟后」「1 小时后」或「明天 9 点」。
+
+<p align="center"><img src="docs/reminder.png" width="352" alt="待办提醒卡片，可直接延期 10 分钟或完成"></p>
+
+- 主窗隐藏时也能直接点 **延期 10 分钟** 或 **完成**。延期从点击时开始计时，完成后移入已完成列表。
+- 点 **×** 只收起本次提醒。待办可按标题和详情搜索，可编辑、删除或从已完成列表恢复。需要再次提醒时，编辑提醒时间即可。
+- 待办卡片独立于对话提醒时长，保留到手动处理。免打扰结束或应用重启后会补提醒。请保持应用运行以便准时接收提醒。待办保存在配置目录的 `todos.sqlite3` 中。
+
 ## 开始使用
 
 1. **下载并启动。** 安装包已包含运行环境，无需安装 Python、Git 或配置 API Key。
 
-   | 系统 | 预览版 | 启动方式 |
+   | 系统 | 稳定版 | 启动方式 |
    | --- | --- | --- |
-   | macOS 15+ · Apple 芯片 | [下载 ZIP](https://github.com/P4D0/AgentPulse/releases/download/v0.4.0-preview.3/AgentPulse-macOS-arm64.zip) | 解压，将 AgentPulse.app 拖入「应用程序」后打开 |
-   | Windows 10 / 11 · x64 | [下载 EXE](https://github.com/P4D0/AgentPulse/releases/download/v0.4.0-preview.3/AgentPulse.exe) | 双击 AgentPulse.exe |
+   | macOS 15+ · Apple 芯片 | [下载 ZIP](https://github.com/P4D0/AgentPulse/releases/latest/download/AgentPulse-macOS-arm64.zip) | 解压，将 AgentPulse.app 拖入「应用程序」后打开 |
+   | Windows 10 / 11 · x64 | [下载 EXE](https://github.com/P4D0/AgentPulse/releases/latest/download/AgentPulse.exe) | 双击 AgentPulse.exe |
 
 2. **照常发起对话。** AgentPulse 每三秒检查一次本机记录。启动前的历史回复不会触发提醒。用「回复中」查看正在等待的对话，用「新回复」查看未读。
 3. **收起浮窗，切换到其他工作。** 按 `⌥⌘C`（macOS）或 `Ctrl+Alt+C`（Windows）可显示或隐藏主窗口。想让卡片一直保留，在「设置 → 对话 → 新回复滑出时长」选择「永久」。
@@ -63,14 +73,14 @@ AgentPulse 是 macOS 和 Windows 上的桌面浮窗。它把 Codex、Claude Code
 | Codex · 桌面端 | 在 Codex 桌面应用中打开原会话 |
 | Claude Code、GitHub Copilot | 在 AgentPulse 中只读查看本地对话记录 |
 
-**只在 VS Code 里使用 Codex？** 只要扩展在本机写入可识别的会话记录，浮窗就能显示对话，无需启动 Codex 桌面端。要从浮窗跳回编辑器，请安装 [AgentPulse Editor 扩展](https://github.com/P4D0/AgentPulse/releases/download/v0.4.0-preview.3/agentpulse-editor.vsix)。在 VS Code 1.95+ 的扩展视图选择「… → 从 VSIX 安装」，重新加载窗口，并保持 Codex 扩展启用。
+**只在 VS Code 里使用 Codex？** 只要扩展在本机写入可识别的会话记录，浮窗就能显示对话，无需启动 Codex 桌面端。要从浮窗跳回编辑器，请安装 [AgentPulse Editor 扩展](https://github.com/P4D0/AgentPulse/releases/latest/download/agentpulse-editor.vsix)。在 VS Code 1.95+ 的扩展视图选择「… → 从 VSIX 安装」，重新加载窗口，并保持 Codex 扩展启用。
 
 AgentPulse 根据最近记录的客户端选择 Codex 入口。按住 **Shift** 点击可临时切换。编辑器未确认打开对应会话时，浮窗保留未读。
 
-### 预览版功能
+### 对话集成
 
-- [v0.4.0 预览版](https://github.com/P4D0/AgentPulse/releases/tag/v0.4.0-preview.3) 的配套扩展可跨分栏查找并复用已打开的 Codex 标签页。未找到时才在当前分栏新建。
-- 预览版可在「设置 → 对话 → 读取桌面应用窗口」开启 **Gemini 和 DeepSeek** 实验性支持。仅跟踪独立应用已打开的窗口，点击可尝试切回原窗口。macOS 需授予辅助功能权限，Windows 使用 UI Automation。此功能仅用模拟窗口验证，控件或标题变化可能造成漏报、误报或预览缺失。
+- [v0.4.0](https://github.com/P4D0/AgentPulse/releases/tag/v0.4.0) 的配套扩展可跨分栏查找并复用已打开的 Codex 标签页。未找到时才在当前分栏新建。
+- 可在「设置 → 对话 → 读取桌面应用窗口」开启 **Gemini 和 DeepSeek** 实验性支持。仅跟踪独立应用已打开的窗口，点击可尝试切回原窗口。macOS 需授予辅助功能权限，Windows 使用 UI Automation。此功能仅用模拟窗口验证，控件或标题变化可能造成漏报、误报或预览缺失。
 - 「设置 → 对话 → 打开偏好」可选择根据对话、统一 VS Code 或统一本地应用。非 Codex 对话在 VS Code 中仅提供只读预览。
 
 <details>

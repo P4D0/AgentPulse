@@ -504,12 +504,140 @@ def open_chat(row):
     return True
 
 
+from todos import Todos
+from todo_editor import TodoEditor
+import sqlite3
+
+tasks = Todos(base / "todos.sqlite3")
+todo_rows = tasks.rows()
+todo_cards = []
+history_mode = False
+editor = None
+TODO_HEIGHT = 134
+
+
+def todo_time(stamp):
+    return time.strftime("%m/%d  %H:%M", time.localtime(stamp))
+
+
+def edit_todo(row=None):
+    global editor
+    if editor and editor.panel.isVisible():
+        editor.panel.makeKeyAndOrderFront_(None)
+        return
+    editor = TodoEditor.new()
+    editor.start(row, change_todo, win.appearance())
+
+
+def change_todo(row, action, *values):
+    global todo_rows, history_mode, tab
+    if action == "delete":
+        alert = A.NSAlert.new()
+        alert.setMessageText_("删除这条待办？")
+        alert.setInformativeText_(row["title"])
+        alert.addButtonWithTitle_("取消")
+        alert.addButtonWithTitle_("删除")
+        if alert.runModal() != A.NSAlertSecondButtonReturn:
+            return False
+    try:
+        if action == "save":
+            tasks.save(*values, ident=row["id"] if row else None)
+            if not row:
+                tab = 3
+                history_mode = False
+                search.setStringValue_("")
+        else:
+            tasks.change(row["id"], action)
+        todo_rows = tasks.rows()
+    except (ValueError, sqlite3.Error) as exc:
+        alert = A.NSAlert.new()
+        alert.setMessageText_("未能保存待办")
+        alert.setInformativeText_(str(exc))
+        alert.runModal()
+        return False
+    if action != "save" and editor and editor.row and editor.row["id"] == row["id"]:
+        editor.panel.close()
+    poll_todos()
+    render(True)
+    return True
+
+
+def poll_todos():
+    global todo_cards
+    fresh = tasks.due(
+        todo_rows, time.time(), quiet(prefs["quiet"], time.localtime().tm_hour)
+    )
+    if fresh == todo_cards:
+        return
+    old = {r["id"] for r in todo_cards}
+    todo_cards = fresh
+    present_card()
+    if any(r["id"] not in old for r in fresh):
+        sound()
+
+
+def draw_todo(row, y):
+    done = row["completed"] is not None
+    late_now = not done and row["due"] <= time.time()
+    font = prefs["font"]
+    accent = "FF967F" if late_now else muted if done else mint
+    if late_now:
+        box(2, y + 1, W - 18, ROW - 3, "203A36", 10)
+    txt("✓" if done else "○", 12, y + 6, 26, 18, accent, True, 2)
+    txt(row["title"], 43, y + 7, W - 82, font, muted if done else fg, True)
+    if prefs["preview"]:
+        txt(
+            " ".join(row["details"].split()) or "无详情",
+            43,
+            y + font + 15,
+            W - 82,
+            font - 1,
+            muted,
+        )
+    meta = y + ROW - 25 - (font - 14)
+    txt(
+        ("已完成  " if done else "已到期  " if late_now else "提醒  ")
+        + todo_time(row["completed"] or row["due"]),
+        43,
+        meta,
+        W - 133,
+        12,
+        accent,
+        True,
+    )
+    txt("删除" if done else "编辑", W - 88, meta, 50, 12, muted, False, 1)
+    box(17, y + ROW - 1, W - 60, 1, "293239")
+
+
+def draw_todo_card(row, y):
+    box(1, y + 3, 350, 128, "404D55", 15)
+    box(2, y + 4, 348, 126, bg, 14)
+    txt("待办提醒   ·   " + todo_time(row["due"]), 17, y + 13, 278, 12, mint, True)
+    txt("×", 306, y + 7, 29, 21, muted, False, 2)
+    txt(row["title"], 17, y + 35, 316, prefs["font"], fg, True)
+    txt(
+        (" ".join(row["details"].split()) if prefs["preview"] else "")
+        or "点击查看待办",
+        17,
+        y + 61,
+        316,
+        12,
+        muted,
+    )
+    for x, w, title, fill, ink in [
+        (16, 156, "延期 10 分钟", "354049", fg),
+        (180, 156, "完成", mint, bg),
+    ]:
+        box(x, y + 86, w, 32, fill, 9)
+        txt(title, x, y + 93, w, 13, ink, True, 2)
+
+
 cards = ReplyCards()
 
 
 def dismiss_card():
     cards.items.clear()
-    popup.orderOut_(None)
+    present_card()
 
 
 def card_height():
@@ -517,12 +645,12 @@ def card_height():
 
 
 def present_card():
-    if not cards.items:
-        return dismiss_card()
+    if not cards.items and not todo_cards:
+        return popup.orderOut_(None)
     s = visible()
     f = win.frame()
     w = 352
-    total = card_height() * len(cards.items)
+    total = TODO_HEIGHT * len(todo_cards) + card_height() * len(cards.items)
     h = min(total, max(card_height(), int(s.size.height) - 24))
     x = max(s.origin.x + 18, min(f.origin.x, A.NSMaxX(s) - w - 18))
     y = max(s.origin.y + 12, min(A.NSMaxY(f) - h, A.NSMaxY(s) - h - 12))
@@ -545,13 +673,19 @@ class ReplyView(A.NSView):
         return True
 
     def drawRect_(self, rect):
+        offset = len(todo_cards) * TODO_HEIGHT
+        for i in range(
+            max(0, int(rect.origin.y // TODO_HEIGHT)),
+            min(len(todo_cards), int(A.NSMaxY(rect) // TODO_HEIGHT) + 1),
+        ):
+            draw_todo_card(todo_cards[i], i * TODO_HEIGHT)
         step = card_height()
         for i in range(
-            max(0, int(rect.origin.y // step)),
-            min(len(cards.items), int(A.NSMaxY(rect) // step) + 1),
+            max(0, int((rect.origin.y - offset) // step)),
+            min(len(cards.items), int((A.NSMaxY(rect) - offset) // step) + 1),
         ):
             row = cards.items[i]
-            y = i * step
+            y = offset + i * step
             box(1, y + 3, 350, step - 6, "404D55", 15)
             box(2, y + 4, 348, step - 8, bg, 14)
             box(17, y + 19, 7, 7, mint, 4)
@@ -585,6 +719,19 @@ class ReplyView(A.NSView):
 
     def mouseDown_(self, event):
         x, y = self.convertPoint_fromView_(event.locationInWindow(), None)
+        if 0 <= y < len(todo_cards) * TODO_HEIGHT:
+            row = todo_cards[int(y // TODO_HEIGHT)]
+            local = y % TODO_HEIGHT
+            if x > 299 and local < 37:
+                return change_todo(row, "dismiss")
+            if 86 <= local <= 118:
+                if 16 <= x <= 172:
+                    return change_todo(row, "later")
+                if 180 <= x <= 336:
+                    return change_todo(row, "done")
+                return
+            return edit_todo(row)
+        y -= len(todo_cards) * TODO_HEIGHT
         i = int(y // card_height())
         if not 0 <= i < len(cards.items):
             return
@@ -622,6 +769,22 @@ class ListView(A.NSView):
         return True
 
     def drawRect_(self, rect):
+        if not shown and tab == 3:
+            txt(
+                "没有匹配的待办"
+                if search.stringValue()
+                else "还没有已完成的待办"
+                if history_mode
+                else "暂无待办，点击右下角新建",
+                0,
+                90,
+                W - 14,
+                14,
+                muted,
+                False,
+                2,
+            )
+            return
         if not shown:
             txt("这里暂时没有对话", 0, 120, W, 14, muted, False, 2)
         for i in range(
@@ -630,6 +793,9 @@ class ListView(A.NSView):
         ):
             row = shown[i]
             y = i * ROW
+            if tab == 3:
+                draw_todo(row, y)
+                continue
             k = row["status"]
             label, c = ("已超时", "D4AC80") if late(row) else labels[k]
             if k in ("new", "run"):
@@ -692,6 +858,21 @@ class ListView(A.NSView):
         i = int(y // ROW)
         if 0 <= i < len(shown):
             row = shown[i]
+            if tab == 3:
+                if x <= 40:
+                    return change_todo(row, "undo" if history_mode else "done")
+                if history_mode:
+                    if x >= W - 95:
+                        return change_todo(row, "delete")
+                    alert = A.NSAlert.new()
+                    alert.setMessageText_(row["title"])
+                    alert.setInformativeText_(row["details"] or "无详情")
+                    alert.addButtonWithTitle_("关闭")
+                    alert.addButtonWithTitle_("恢复待办")
+                    if alert.runModal() == A.NSAlertSecondButtonReturn:
+                        change_todo(row, "undo")
+                    return
+                return edit_todo(row)
             if abs(x - (W - PIN_INSET)) <= 17 and y % ROW < 31:
                 return flip_pin(row["id"])
             opened = open_chat(row)
@@ -815,14 +996,35 @@ class Back(A.NSView):
                 (("全部", "近 7 天", "置顶")[prefs["scope"]], len(filtered), fg),
                 ("回复中", nrun, blue),
                 ("新回复", nnew, mint),
+                (
+                    "待办",
+                    sum(r["completed"] is None for r in todo_rows),
+                    mint if todo_cards else fg,
+                ),
             ]
         ):
-            step = (W - 22) / 3
+            step = (W - 22) / 4
             x = 13 + step * j
             if tab == j:
                 box(x, 54, step - 5, 31, "354049", 9)
             txt(f"{label}  {count}", x, 60, step - 5, 13, c, tab == j, 2)
         box(15, H - 39, W - 30, 1, "354049")
+        if tab == 3:
+            txt(
+                "‹ 返回待办"
+                if history_mode
+                else "已完成  "
+                + str(sum(r["completed"] is not None for r in todo_rows)),
+                20,
+                H - 29,
+                137,
+                13,
+                muted,
+                True,
+            )
+            box(W - 132, H - 35, 97, 28, mint, 9)
+            txt("＋ 新建待办", W - 132, H - 30, 97, 13, bg, True, 2)
+            return
         txt(
             (
                 "免打扰中"
@@ -871,8 +1073,19 @@ class Back(A.NSView):
         elif settings:
             settings_click(x - (W - 334) / 2, y)
         elif 53 <= y <= 86:
-            tab = max(0, min(2, int((x - 13) // ((W - 22) / 3))))
+            next_tab = max(0, min(3, int((x - 13) // ((W - 22) / 4))))
+            if (tab == 3) != (next_tab == 3):
+                search.setStringValue_("")
+            tab = next_tab
             render(True)
+        elif tab == 3 and H - 38 < y < H - 7:
+            global history_mode
+            if W - 135 <= x <= W - 31:
+                edit_todo()
+            elif x < 155:
+                history_mode = not history_mode
+                search.setStringValue_("")
+                render(True)
         elif H - 37 < y < H - 7 and W - 137 < x < W - 32:
             monitor.mark(filtered)
             refresh()
@@ -921,6 +1134,7 @@ class Back(A.NSView):
             check_hover(A.NSEvent.mouseLocation(), time.monotonic())
 
     def tick_(self, timer):
+        poll_todos()
         if prefs["theme"] == 2:
             apply_theme()
         flag = base / "show"
@@ -1055,14 +1269,25 @@ def render(reset=False):
     update_menu_badge(nnew)
     nrun = sum(r["status"] == "run" for r in filtered)
     q = search.stringValue().strip().casefold()
-    shown = [
-        r
-        for r in filtered
-        if (not tab or r["status"] == ("run" if tab == 1 else "new"))
-        and q in (r["title"] + " " + r["project"] + " " + r["source"]).casefold()
-    ]
-    order = {i: j for j, i in enumerate(pins)}
-    shown.sort(key=lambda r: order.get(r["id"], len(order)))
+    if tab == 3:
+        shown = [
+            r
+            for r in todo_rows
+            if (r["completed"] is not None) == history_mode
+            and q in (r["title"] + " " + r["details"]).casefold()
+        ]
+    else:
+        shown = [
+            r
+            for r in filtered
+            if (not tab or r["status"] == ("run" if tab == 1 else "new"))
+            and q in (r["title"] + " " + r["project"] + " " + r["source"]).casefold()
+        ]
+        order = {i: j for j, i in enumerate(pins)}
+        shown.sort(key=lambda r: order.get(r["id"], len(order)))
+    search.setPlaceholderString_(
+        "搜索待办标题或详情" if tab == 3 else "搜索对话、项目或智能体"
+    )
     listing.setFrameSize_(A.NSMakeSize(W - 14, max(H - 172, ROW * len(shown))))
     if reset:
         listing.scrollPoint_(A.NSMakePoint(0, 0))
@@ -1127,6 +1352,9 @@ class MenuActions(A.NSObject):
     def showPanel_(self, sender):
         restore_panel()
 
+    def newTodo_(self, sender):
+        edit_todo()
+
     def showPreferences_(self, sender):
         global page
         restore_panel()
@@ -1164,6 +1392,7 @@ def install_menu():
     menu = A.NSMenu.alloc().initWithTitle_("AgentPulse")
     for label, selector in [
         ("展开 AgentPulse", "showPanel:"),
+        ("新建待办…", "newTodo:"),
         ("设置…", "showPreferences:"),
         ("退出 AgentPulse", "quitPulse:"),
     ]:
@@ -1261,6 +1490,7 @@ status_item = install_menu()
 update_menu_badge(nnew)
 win.orderFrontRegardless()
 hotkey = Hotkey()
+poll_todos()
 if not hotkey.set(prefs["key"]):
     prefs["key"] = 0
     feedback = "快捷键被占用，请换一个"

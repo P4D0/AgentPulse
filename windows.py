@@ -12,6 +12,8 @@ import time
 import tkinter as tk
 from tkinter import messagebox
 from pathlib import Path
+from todos import Todos
+import sqlite3
 from monitor import Monitor, base, data_override
 from sources import NAMES, transcript
 from settings import options, pages, definitions, PROJECT_LABEL, open_project
@@ -90,6 +92,11 @@ class Pulse:
     def __init__(self, root):
         self.root = root
         self.monitor = Monitor()
+        self.tasks = Todos(base / "todos.sqlite3")
+        self.todo_rows = self.tasks.rows()
+        self.history_mode = False
+        self.todo_cards = []
+        self.editor = None
         self.pins = read("pins.json", [])
         self.alerts = Reminders()
         self.cards = ReplyCards()
@@ -199,13 +206,145 @@ class Pulse:
             u.UnregisterHotKey(None, 410 + self.key)
         self.key = key
 
+    def edit_task(self, row=None):
+        if self.editor and self.editor.winfo_exists():
+            self.editor.lift()
+            return
+        from datetime import datetime, timedelta
+
+        panel = self.editor = tk.Toplevel(self.root)
+        panel.title("编辑待办" if row else "新建待办")
+        panel.attributes("-topmost", True)
+        panel.resizable(False, False)
+        self.edit_id = row["id"] if row else None
+        body = tk.Frame(panel, padx=18, pady=14)
+        body.pack()
+
+        def heading(label):
+            tk.Label(body, text=label).pack(anchor="w", pady=(6, 3))
+
+        heading("标题")
+        title = tk.Entry(body, width=42)
+        title.pack(fill="x")
+        title.focus_set()
+        heading("详情（选填）")
+        details = tk.Text(body, width=42, height=5, wrap="word")
+        details.pack()
+        heading("提醒时间（年-月-日 时:分）")
+        when = tk.Entry(body)
+        when.pack(fill="x")
+        fmt = "%Y-%m-%d %H:%M"
+
+        def set_time(value):
+            when.delete(0, "end")
+            when.insert(0, value.strftime(fmt))
+
+        def quick(minutes):
+            now = datetime.now()
+            set_time(
+                now + timedelta(minutes=minutes)
+                if minutes
+                else (now + timedelta(days=1)).replace(hour=9, minute=0)
+            )
+
+        if row:
+            title.insert(0, row["title"])
+            details.insert("1.0", row["details"])
+            set_time(datetime.fromtimestamp(row["due"]))
+        else:
+            quick(10)
+        shortcuts = tk.Frame(body)
+        shortcuts.pack(fill="x", pady=8)
+        for label, mins in [("10 分钟后", 10), ("1 小时后", 60), ("明天 9 点", 0)]:
+            tk.Button(shortcuts, text=label, command=lambda m=mins: quick(m)).pack(
+                side="left", expand=True, fill="x"
+            )
+
+        def submit():
+            try:
+                due = datetime.strptime(when.get().strip(), fmt).timestamp()
+            except (ValueError, OverflowError, OSError):
+                messagebox.showwarning(
+                    "提醒时间", "请按 YYYY-MM-DD HH:MM 填写有效时间", parent=panel
+                )
+                return
+            self.change_task(
+                row, "save", title.get(), details.get("1.0", "end-1c"), due
+            )
+
+        bar = tk.Frame(body)
+        bar.pack(fill="x", pady=5)
+        if row:
+            tk.Button(
+                bar, text="删除", command=lambda: self.change_task(row, "delete")
+            ).pack(side="left")
+        tk.Button(bar, text="保存", command=submit, width=8).pack(side="right")
+        tk.Button(bar, text="取消", command=panel.destroy, width=8).pack(side="right")
+        panel.bind("<Escape>", lambda e: panel.destroy())
+        title.bind("<Return>", lambda e: submit())
+        when.bind("<Return>", lambda e: submit())
+
+    def change_task(self, row, action, *values):
+        ident = row["id"] if row else None
+        editing = self.editor and self.editor.winfo_exists() and self.edit_id == ident
+        parent = self.editor if editing else self.root
+        if action == "delete" and not messagebox.askyesno(
+            "删除待办", row["title"], parent=parent
+        ):
+            return
+        try:
+            if action == "save":
+                self.tasks.save(*values, ident=ident)
+                if not row:
+                    self.history_mode = False
+                    self.query.set("")
+            else:
+                self.tasks.change(ident, action)
+            self.todo_rows = self.tasks.rows()
+        except (ValueError, sqlite3.Error) as exc:
+            messagebox.showerror("未能保存待办", str(exc), parent=parent)
+            return
+        if editing and action != "dismiss":
+            self.editor.destroy()
+        self.reset()
+        self.poll_tasks()
+
+    def poll_tasks(self):
+        fresh = self.tasks.due(
+            self.todo_rows,
+            time.time(),
+            quiet(self.p["quiet"], time.localtime().tm_hour),
+        )
+        if fresh == self.todo_cards:
+            return
+        added = {r["id"] for r in fresh} - {r["id"] for r in self.todo_cards}
+        self.todo_cards = fresh
+        self.show_card()
+        if added and self.p["sound"] and sys.platform == "win32":
+            import winsound
+
+            winsound.PlaySound(
+                ["", "SystemAsterisk", "SystemNotification", "SystemExclamation"][
+                    self.p["sound"]
+                ],
+                winsound.SND_ALIAS | winsound.SND_ASYNC,
+            )
+
+    def history_toggle(self):
+        self.history_mode = not self.history_mode
+        self.query.set("")
+        self.reset()
+
     def show_card(self):
-        if not self.cards.items:
+        if not self.cards.items and not self.todo_cards:
             self.popup.withdraw()
             return
         w = 365
         self.pitch = 111 if self.p["preview"] else 80
-        total = self.pitch * len(self.cards.items)
+        self.todo_pitch = 136
+        total = self.pitch * len(self.cards.items) + self.todo_pitch * len(
+            self.todo_cards
+        )
         h = min(total, self.bottom - self.top - 18)
         x, y = (self.mx, self.my) if self.mini else (self.x, self.y)
         self.popup.geometry(
@@ -220,8 +359,12 @@ class Pulse:
             yscrollincrement=30,
         )
         c.yview_moveto(0)
-        for i, r in enumerate(self.cards.items):
-            top = i * self.pitch
+        for i, r in enumerate(self.todo_cards + self.cards.items):
+            task = i < len(self.todo_cards)
+            top = (
+                min(i, len(self.todo_cards)) * self.todo_pitch
+                + max(0, i - len(self.todo_cards)) * self.pitch
+            )
 
             def label(x, y, text, col, size):
                 from tkinter.font import Font
@@ -241,6 +384,41 @@ class Pulse:
                     anchor="w",
                 )
 
+            if task:
+                label(
+                    15,
+                    20,
+                    "待办提醒  ·  "
+                    + time.strftime("%m/%d %H:%M", time.localtime(r["due"])),
+                    self.accent,
+                    14,
+                )
+                label(332, 20, "×", self.dim, 22)
+                label(15, 48, r["title"], self.fg, self.p["font"])
+                label(
+                    15,
+                    74,
+                    (" ".join(r["details"].split()) if self.p["preview"] else "")
+                    or "点击查看待办",
+                    self.dim,
+                    13,
+                )
+                for x, title, fill, ink in [
+                    (15, "延期 10 分钟", self.card, self.fg),
+                    (187, "完成", self.accent, self.bg),
+                ]:
+                    c.create_rectangle(
+                        x, top + 92, x + 162, top + 124, fill=fill, width=0
+                    )
+                    c.create_text(
+                        x + 81,
+                        top + 108,
+                        text=title,
+                        fill=ink,
+                        font=("Microsoft YaHei UI", -13, "bold"),
+                    )
+                c.create_line(10, top + 135, 355, top + 135, fill=self.dim)
+                continue
             label(15, 20, "新回复  ·  " + source_label(r), self.accent, 14)
             label(332, 20, "×", self.dim, 22)
             label(15, 52, r["title"], self.fg, self.p["font"])
@@ -255,7 +433,21 @@ class Pulse:
         self.popup.lift()
 
     def card_click(self, event):
-        i, y = divmod(int(self.notice.canvasy(event.y)), self.pitch)
+        pos = int(self.notice.canvasy(event.y))
+        offset = self.todo_pitch * len(self.todo_cards)
+        if 0 <= pos < offset:
+            i, y = divmod(pos, self.todo_pitch)
+            row = self.todo_cards[i]
+            if event.x > 321 and y < 36:
+                return self.change_task(row, "dismiss")
+            if 92 <= y <= 124:
+                if 15 <= event.x <= 177:
+                    return self.change_task(row, "later")
+                if 187 <= event.x <= 349:
+                    return self.change_task(row, "done")
+                return
+            return self.edit_task(row)
+        i, y = divmod(pos - offset, self.pitch)
         if not 0 <= i < len(self.cards.items):
             return
         row = self.cards.items[i]
@@ -290,7 +482,7 @@ class Pulse:
     def poll(self):
         if self.tray and self.tray.restore:
             self.cards.items.clear()
-            self.popup.withdraw()
+            self.show_card()
             self.tray.restore = False
             self.hidden = False
             self.root.deiconify()
@@ -320,7 +512,7 @@ class Pulse:
         if flag.exists():
             flag.unlink(missing_ok=True)
             self.cards.items.clear()
-            self.popup.withdraw()
+            self.show_card()
             self.hidden = False
             self.root.deiconify()
             if self.mini:
@@ -341,7 +533,7 @@ class Pulse:
                     self.minimize()
                 elif self.hidden:
                     self.cards.items.clear()
-                    self.popup.withdraw()
+                    self.show_card()
                     self.hidden = False
                     self.root.deiconify()
                     self.root.lift()
@@ -379,7 +571,7 @@ class Pulse:
 
     def minimize(self):
         self.cards.items.clear()
-        self.popup.withdraw()
+        self.show_card()
         self.page = None
         self.mini = not self.mini
         self.tucked = False
@@ -445,6 +637,7 @@ class Pulse:
             if not self.cards.items:
                 self.root.lift()
         self.draw()
+        self.poll_tasks()
         self.root.after(3000, self.refresh)
 
     def btn(self, x, y, w, h, label, action, selected=False):
@@ -592,13 +785,20 @@ class Pulse:
             return
 
         def select(i):
+            if (self.tab == 3) != (i == 3):
+                self.query.set("")
             self.tab = i
             self.reset()
 
         for i, label in enumerate(
-            [f"全部 {len(items)}", f"回复中 {run}", f"新回复 {new}"]
+            [
+                f"全部 {len(items)}",
+                f"回复中 {run}",
+                f"新回复 {new}",
+                f"待办 {sum(r['completed'] is None for r in self.todo_rows)}",
+            ]
         ):
-            step = (w - 24) / 3
+            step = (w - 24) / 4
             self.btn(
                 12 + i * step,
                 51,
@@ -613,16 +813,24 @@ class Pulse:
         self.search.place(x=56, y=92, width=w - 71, height=28)
         q = self.query.get().casefold()
         order = {s: i for i, s in enumerate(self.pins)}
-        self.visible = sorted(
-            [
+        if self.tab == 3:
+            self.visible = [
                 r
-                for r in items
-                if (not self.tab or r["status"] == ["", "run", "new"][self.tab])
-                and q
-                in (r["source"] + " " + r["title"] + " " + r["project"]).casefold()
-            ],
-            key=lambda r: order.get(r["id"], len(order)),
-        )
+                for r in self.todo_rows
+                if (r["completed"] is not None) == self.history_mode
+                and q in (r["title"] + " " + r["details"]).casefold()
+            ]
+        else:
+            self.visible = sorted(
+                [
+                    r
+                    for r in items
+                    if (not self.tab or r["status"] == ["", "run", "new"][self.tab])
+                    and q
+                    in (r["source"] + " " + r["title"] + " " + r["project"]).casefold()
+                ],
+                key=lambda r: order.get(r["id"], len(order)),
+            )
         font = self.p["font"]
         row_h = (77 if self.p["preview"] else 54) + (font - 14) * 3
         count = max(1, (h - 173) // row_h)
@@ -652,6 +860,73 @@ class Pulse:
         left, pin_x, right = 24, w - 43, w - 36
         for i, r in enumerate(self.visible[self.offset : self.offset + count]):
             y = 129 + i * row_h
+            if self.tab == 3:
+                done = self.history_mode
+                expired = not done and r["due"] <= time.time()
+                self.btn(
+                    12,
+                    y + 3,
+                    32,
+                    27,
+                    "✓" if done else "○",
+                    lambda r=r: self.change_task(
+                        r, "undo" if r["completed"] is not None else "done"
+                    ),
+                    done,
+                )
+                text(52, y + 16, clip(r["title"], title_font, w - 86), font, None, True)
+                if self.p["preview"]:
+                    text(
+                        52,
+                        y + font + 23,
+                        clip(
+                            " ".join(r["details"].split()) or "无详情",
+                            preview_font,
+                            w - 86,
+                        ),
+                        font - 1,
+                        self.dim,
+                    )
+                stamp = time.strftime(
+                    "%m/%d %H:%M", time.localtime(r["completed"] or r["due"])
+                )
+                text(
+                    52,
+                    y + row_h - 15,
+                    ("已完成  " if done else "已到期  " if expired else "提醒  ")
+                    + stamp,
+                    12,
+                    "#ED5959" if expired else self.dim,
+                )
+                self.btn(
+                    w - 80,
+                    y + row_h - 28,
+                    60,
+                    25,
+                    "删除" if done else "编辑",
+                    lambda r=r: (
+                        self.change_task(r, "delete")
+                        if r["completed"] is not None
+                        else self.edit_task(r)
+                    ),
+                )
+                self.hits.append(
+                    (
+                        10,
+                        y,
+                        w - 10,
+                        y + row_h,
+                        lambda r=r: (
+                            messagebox.showinfo(
+                                r["title"], r["details"] or "无详情", parent=self.root
+                            )
+                            if r["completed"] is not None
+                            else self.edit_task(r)
+                        ),
+                    )
+                )
+                c.create_line(16, y + row_h - 1, w - 16, y + row_h - 1, fill=self.card)
+                continue
             k = r["status"]
             col = self.accent if k == "new" else self.blue if k == "run" else self.dim
             unread = k == "new"
@@ -716,6 +991,32 @@ class Pulse:
                 r["id"] in order,
             )
             self.hits.append((10, y, w - 10, y + row_h, lambda r=r: self.open(r)))
+        if self.tab == 3:
+            if not self.visible:
+                text(
+                    24,
+                    155,
+                    "暂无匹配的待办"
+                    if q
+                    else "暂无已完成待办"
+                    if self.history_mode
+                    else "暂无待办，点击右下角新建",
+                    13,
+                    self.dim,
+                )
+            self.btn(
+                15,
+                h - 38,
+                116,
+                29,
+                "‹ 返回待办"
+                if self.history_mode
+                else "已完成 "
+                + str(sum(r["completed"] is not None for r in self.todo_rows)),
+                self.history_toggle,
+            )
+            self.btn(w - 149, h - 38, 111, 29, "＋ 新建待办", self.edit_task, True)
+            return
         if not self.visible:
             text(25, 155, "暂无对话，请检查来源或筛选条件", 13, self.dim)
         text(

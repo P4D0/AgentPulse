@@ -68,6 +68,33 @@ app.show_card()
 app.minimize()
 root.update()
 assert not app.mini
+from types import SimpleNamespace
+
+app.tab = 3
+app.reset()
+app.edit_task()
+root.update()
+assert app.editor.winfo_exists()
+app.change_task(None, "save", "First", "Details", time.time() - 2)
+assert len(app.visible) == 1 and len(app.todo_cards) == 1
+app.minimize()
+app.change_task(None, "save", "Second", "", time.time() - 1)
+app.cards.push([("new", row)], 5, time.time())
+app.show_card()
+root.update()
+assert len(app.todo_cards) == 2 and app.popup.winfo_viewable()
+app.card_click(SimpleNamespace(x=68, y=106))
+assert len(app.todo_cards) == 1 and abs(app.todo_rows[1]["due"] - time.time() - 600) < 3
+app.card_click(SimpleNamespace(x=250, y=106))
+assert not app.todo_cards and app.cards.items and app.mini
+app.minimize()
+app.history_toggle()
+assert app.visible[0]["title"] == "Second"
+app.change_task(app.visible[0], "undo")
+assert len(app.todo_cards) == 1
+app.change_task(app.todo_cards[0], "dismiss")
+assert not app.todo_cards
+app.tab = 0
 app.setopt("notify", -1)
 app.setopt("show_close", 0)
 app.settings(3)
